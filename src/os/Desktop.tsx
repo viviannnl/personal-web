@@ -152,6 +152,9 @@ export default function Desktop({ tweaks, setTweak }: Props) {
         case "github":
           window.open("https://github.com/viviannnl", "_blank");
           break;
+        case "paper":
+          window.location.href = "/";
+          break;
         case "surprise": {
           const r = Math.random();
           if (r < 0.34) {
@@ -226,7 +229,7 @@ export default function Desktop({ tweaks, setTweak }: Props) {
           links={LINKS}
           openIds={openIds}
           onOpen={open}
-          onLink={(h) => window.open(h, "_blank")}
+          onLink={(h) => (h.startsWith("/") ? (window.location.href = h) : window.open(h, "_blank"))}
         />
 
         <CommandPalette

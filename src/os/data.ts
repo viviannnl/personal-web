@@ -74,6 +74,7 @@ export const APPS: AppDef[] = [
 
 // dock-only launchers (external)
 export const LINKS: LinkDef[] = [
+  { id: "paper", name: "paper world", icon: "🍵", href: "/" },
   { id: "github", name: "github", icon: "🐙", href: "https://github.com/viviannnl" },
 ];
 
@@ -168,7 +169,8 @@ export type CommandKind =
   | "chord"
   | "surprise"
   | "tidy"
-  | "github";
+  | "github"
+  | "paper";
 
 export interface Command {
   id: string;
@@ -185,6 +187,7 @@ export const COMMANDS: Command[] = [
   { id: "cmd-surprise", label: "Surprise me", hint: "fun", kind: "surprise", icon: "✨" },
   { id: "cmd-tidy", label: "Tidy the desktop", hint: "window", kind: "tidy", icon: "🧹" },
   { id: "cmd-gh", label: "Open GitHub", hint: "link", kind: "github", icon: "🐙" },
+  { id: "cmd-paper", label: "Walk into the paper world", hint: "mode", kind: "paper", icon: "🍵" },
 ];
 
 // recommendations tabs — data is fetched live; no demo rows are shipped.
