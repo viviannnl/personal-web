@@ -33,7 +33,7 @@ export default function Dock({ apps, links, openIds, onOpen, onLink }: Props) {
             className="dock-i"
             onClick={() => onLink(l.href)}
             data-label={l.name}
-            aria-label={`${l.name} (opens in a new tab)`}
+            aria-label={l.href.startsWith("/") ? l.name : `${l.name} (opens in a new tab)`}
           >
             <span className="dock-ico">{l.icon}</span>
           </button>

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Vivian Li — Matcha Hill, a pop-up book</title>
+<meta name="description" content="Vivian Li's personal site as a pop-up paper village: open the book and turn the pages: the tea house, the workshop, the recital hall, the radio shack and more.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🍵</text></svg>">
+<link rel="preload" href="/paper/fonts/patrick-hand-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/paper/fonts/caveat-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/paper/ui.css">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #2f4434; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+  .hint { display: none; }
+</style>
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js", "papercraft/": "/paper/" } }</script>
+</head>
+<body>
+<div class="hint" id="hint"></div>
+<script type="module" src="/paper/scene.js"></script>
+<script type="module" src="/paper/ui.js"></script>
+</body>
+</html>
