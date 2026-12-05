@@ -44,7 +44,11 @@ const C = {
 
 // the open book: two pages of W x D world units either side of the spine (x = 0), page tops at y = 0
 const BOOK = { w: 19, d: 28, cz: -5, h: 1.0, board: 0.3, pad: 0.6 };
-const PIECE = 1.3;   // every pop-up piece, a size up from the walking-world scale: the book is seen close
+// every pop-up piece, a size up from the walking-world scale (the book is seen close); ?big=3 scales them again, the
+// pages stay the same size: a way to compare a denser, more crowded pop-up before committing to it
+const BIG = Number(new URLSearchParams(location.search).get('big')) || 2;   // pop-up pieces at 2x by default (?big=1 the old size)
+const PIECE = 1.3 * BIG;
+const ONE = 1 / BIG;   // multiply a piece's scale by this to keep it at the old size: Vivian, the cats, the birdies
 // the camera fills the window with the open spread: wide windows cover it edge to edge, squarer ones fit its width
 const FRAME = (() => {
   const a = innerWidth / innerHeight, t = Math.tan(13 * Math.PI / 180) * 2, wide = 2 * BOOK.w / (t * a), deep = BOOK.d * 0.82 / t;
@@ -69,7 +73,8 @@ const H = createHarness({
 });
 const { walk, flags } = H;
 let RES = 1, BUILD = null;   // BUILD: the spread being built collects its pieces
-const popup = (pts, paint, o = {}) => { const h = H.popup(pts, paint, { res: RES, ...o, scale: (o.scale ?? 1) * PIECE }); if (BUILD) BUILD.pieces.push(h); return h; };
+const PRINT_RES = Math.min(2.2, PIECE / 1.3);   // bigger pieces print finer so they stay crisp (cost goes with res squared)
+const popup = (pts, paint, o = {}) => { const h = H.popup(pts, paint, { res: RES * PRINT_RES, ...o, scale: (o.scale ?? 1) * PIECE }); if (BUILD) BUILD.pieces.push(h); return h; };
 const D = P2.draw2;
 let rnd = P2.rng(7031);
 const between = (a, b) => a + rnd() * (b - a);
@@ -93,7 +98,7 @@ const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
 function text(P, str, x, y, size, color, font = '400') {
   P.draw((g) => {
     const m = g.getTransform(); g.setTransform(1, 0, 0, 1, 0, 0);
-    g.font = `${font} ${Math.max(6, size * m.a)}px '${HAND}', Georgia, serif`; g.fillStyle = color; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = `${font} ${Math.max(6, size * 0.8 * m.a)}px '${HAND}', Georgia, serif`; g.fillStyle = color; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText(str, m.e + x * m.a, m.f + y * m.d);
   });
 }
@@ -517,7 +522,8 @@ function group(x, z, kinds, size = 1) {
     if (k === 'teabush') { teaBush(c.x, c.z, { yaw: c.yaw, scale: c.scale * size * 0.75 }); return; }
     if (k === 'hydrangea') { hydrangea(c.x, c.z, { scale: c.scale * size * 0.9 }); LIFE.flowers.push([c.x, c.z]); return; }
     const [pts, paint, materials] = variant(k);
-    const h = popup(pts, paint, { materials, x: c.x, z: c.z, yaw: c.yaw, scale: c.scale * size, sway: ['tuft', 'flowers', 'bamboo'].includes(k) ? 0.6 : 0, cross: k === 'bamboo', solid: ['rock', 'lantern', 'crate', 'bench'].includes(k) ? 0.5 : 0 });
+    const grow = k === 'cat' ? ONE : k === 'tuft' || k === 'rock' ? pick([1, 1, 1.5]) : 1;   // grass and stones mix 2x and 3x; cats stay small
+    const h = popup(pts, paint, { materials, x: c.x, z: c.z, yaw: c.yaw, scale: c.scale * size * grow, sway: ['tuft', 'flowers', 'bamboo'].includes(k) ? 0.6 : 0, cross: k === 'bamboo', solid: ['rock', 'lantern', 'crate', 'bench'].includes(k) ? 0.5 : 0 });
     if (k === 'cat') LIFE.creatures.push([h, 'pet']);
     if (k === 'flowers') LIFE.flowers.push([c.x, c.z]);
   });
@@ -611,7 +617,7 @@ const VIG = {
   picnic(x, z) {
     printOn(({ g, X, Z }) => { g.save(); g.translate(X(x), Z(z)); g.rotate(-0.12); const s = 0.62 * PPU; for (let i = -4; i < 4; i++) for (let j = -3; j < 3; j++) { g.fillStyle = (i + j) % 2 ? 'rgba(242,191,205,0.92)' : 'rgba(255,250,240,0.95)'; g.fillRect(i * s, j * s, s, s); } g.strokeStyle = 'rgba(200,120,140,0.6)'; g.lineWidth = 3; g.strokeRect(-4 * s, -3 * s, 8 * s, 6 * s); g.restore(); });
     put(basketPts(), basketPaint, { x: x - 1.2, z: z - 0.4, yaw: 0.2 }); put(matchaSetPts(), matchaSetPaint, { x: x + 1.0, z: z + 0.5, yaw: -0.2 });
-    const cat = put(...catPiece('#efe4d2'), { x: x + 2.2, z: z - 1.2, yaw: -0.3 }); if (cat) LIFE.creatures.push([cat, 'pet']);
+    const cat = put(...catPiece('#efe4d2'), { x: x + 2.2, z: z - 1.2, yaw: -0.3, scale: ONE * 1.2 }); if (cat) LIFE.creatures.push([cat, 'pet']);
     if (free(x - 0.4, z - 2.8, -0.6)) teaBush(x - 0.4, z - 2.8, { scale: 0.55 });
     mark(x, z, 3.4);
   },
@@ -679,7 +685,7 @@ spread('home', 'matcha hill', {
     teaRows(-16, -13.5, 3, 4, 3.4, 2.8);
     cloudPine(-17, -15.5); wisteria(2.6, -14.5, 0.95); wisteria(16.5, -14, 1);
     popup(netPts(), netPaint, { x: 10, z: -5, yaw: 0, scale: 0.85 }); walk.solid(10, -5, 0.7); mark(10, -5, 5);
-    popup(shuttlePts(), shuttlePaint, { x: 7, z: -2.5, yaw: 0.3, scale: 1.1 }); popup(shuttlePts(), shuttlePaint, { x: 13.5, z: -7, yaw: -0.4, scale: 0.9 });
+    popup(shuttlePts(), shuttlePaint, { x: 7, z: -2.5, yaw: 0.3, scale: 1.1 * ONE }); popup(shuttlePts(), shuttlePaint, { x: 13.5, z: -7, yaw: -0.4, scale: 0.9 * ONE });
     popup(signPts(), signPaint('turn the', 'page  ->'), { x: 12.5, z: 3.2, yaw: -0.15, solid: 0.3 }); mark(12.5, 3.2, 1.6);
     group(16, -1.2, ['hydrangea', 'flowers', 'cat'], 0.8);
     group(-3.5, -5.5, ['bamboo', 'rock', 'tuft'], 0.8);
@@ -773,10 +779,11 @@ spread('picks', 'the picks stall', {
   },
 });
 spread('ama', 'the ask-me box', {
-  door: [-7.6, -2.6], laneTo: lanePts([-7.6, -2.6]),
+  door: [-7.6, -0.6], laneTo: lanePts([-7.6, -0.8]),
   build: () => {
-    popup(mailPts(), mailPaint, { x: -7.6, z: -5, yaw: 0, scale: 1.7, solid: 1.2 }); mark(-7.6, -5, 3);
-    popup(bubblePts(), bubblePaint('?', C.wisL), { x: -12.5, z: -8, scale: 1.3, sway: 0.3 }); popup(bubblePts(), bubblePaint('hi!', '#f0d6e0'), { x: -3.6, z: -9.5, scale: 1.2, sway: 0.3 });
+    // the mailbox keeps its speech bubble inside the frame; the little bubbles stand clear of the chapter note
+    popup(mailPts(), mailPaint, { x: -7.6, z: -3.6, yaw: 0, scale: 1.0, solid: 1.2 }); mark(-7.6, -3.6, 3.4);
+    popup(bubblePts(), bubblePaint('?', C.wisL), { x: -14, z: -2, scale: 0.75, sway: 0.3 }); popup(bubblePts(), bubblePaint('hi!', '#f0d6e0'), { x: -2.8, z: -11.5, scale: 0.7, sway: 0.3 }); mark(-14, -2, 2); mark(-2.8, -11.5, 2);
     popup(benchPts(), woodPaint(C.wood, 2), { x: -13.5, z: 0.4, yaw: 0.3, solid: 0.6 });
     wisteria(-16.5, -14); wisteria(15.5, -14); cloudPine(4, -15.5, 0.9);
     group(11, -7.5, ['teabush', 'flowers', 'hydrangea', 'tuft'], 1.0);
@@ -820,7 +827,7 @@ const leafA = leafPanel(0), leafB = leafPanel(1); leafB.position.x = BOOK.w / 2;
 const setMap = (m, tex) => { m.map = tex; m.needsUpdate = true; };
 
 // ---- the hero -----------------------------------------------------------------------------------------------------
-const doll = heroDoll(), heroH = H.popup(null, null, { node: doll, height: 3.1, x: SPAWN[0], z: SPAWN[1], sway: 0.2, scale: 1.25 * PIECE });
+const doll = heroDoll(), heroH = H.popup(null, null, { node: doll, height: 3.1, x: SPAWN[0], z: SPAWN[1], sway: 0.2, scale: 1.25 * PIECE * ONE });   // Vivian stays her old size
 H.setHero(heroH, { stride: doll.userData.stride });
 heroH.group.rotation.y = -0.5;   // facing the camera, turned toward the door on the left page
 
