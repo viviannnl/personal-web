@@ -157,3 +157,8 @@
   .pw-unfold, .pw-fold, .pw-here-note, .pw-loader-note { animation: none !important; }
   .pw-tab, .pw-sticker-btn { transition: none; }
 }
+
+/* the first visit's entrance (intro.js): the stationery waits until the camera has handed the book over */
+.pw-ui { transition: opacity 0.7s ease; }
+body.pw-intro .pw-ui { opacity: 0; transition: none; }   /* hide at once, fade back in */
+body.pw-intro .pw-ui > * { pointer-events: none; }
