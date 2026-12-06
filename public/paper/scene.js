@@ -25,6 +25,7 @@ import * as P2 from 'papercraft/lib/paperkit-2d.js';
 import { makeCard, clusterLayout, boxFold, paperMaterial } from 'papercraft/lib/paperkit-3d.js';
 import { createLife } from 'papercraft/lib/paper-life.js';
 import { createHarness, MOODS } from './harness.js';
+import { shouldPlayIntro, playIntro } from './intro.js';
 
 // the handwritten face prints on the pages and signs: load it before anything prints
 const HAND = 'Patrick Hand';
@@ -889,6 +890,17 @@ function turnTo(i) {
   startTurn(SPREADS[cur], SPREADS[i], i, i > cur ? 1 : -1);
   emit('turnstart', i);
 }
+// a cut, not a turn: the next spread is simply there around whoever stands on the page (the film's walking montage).
+// pop (0..1): its pieces start that far folded and spring up in their rise order; 0 = they are just standing.
+function jumpTo(i, pop = 0) {
+  if (anim || !introDone || i === cur || i < 0 || i >= SPREADS.length) return false;
+  const from = SPREADS[cur], to = SPREADS[i];
+  showSpread(from, false);
+  to.pieces.slice().sort((p, q) => p.order - q.order).forEach((h, n) => { h.group.visible = true; h.reset(1 - pop); if (pop) h.set(1, n * 0.004); });
+  setMap(leftPage.material, to.tex.L); setMap(rightPage.material, to.tex.R);
+  cur = i; activateSolids(to); emit('change', i);
+  return true;
+}
 H.onStep((t, dt) => {
   if (!introDone && !anim) { if (t >= INTRO_AT) startTurn({ tex: END, pieces: [] }, SPREADS[0], 0, 1); else return; }
   if (!anim) { if (queued != null && introDone) { const q = queued; queued = null; turnTo(q); } return; }
@@ -937,22 +949,25 @@ let life = null;
 }
 
 // ---- light over time ----------------------------------------------------------------------------------------------
-const moodState = { from: flags.MOOD === 'day' ? 'day' : flags.MOOD, to: flags.MOOD === 'day' ? 'day' : flags.MOOD, k: 1 };
+const moodState = { from: flags.MOOD === 'day' ? 'day' : flags.MOOD, to: flags.MOOD === 'day' ? 'day' : flags.MOOD, k: 1, dur: 1.6 };
 H.onStep((t, dt) => {
   if (moodState.k >= 1) return;
-  moodState.k = Math.min(1, moodState.k + dt / 1.6);
+  moodState.k = Math.min(1, moodState.k + dt / moodState.dur);
   const e = ease(moodState.k);
   H.mixMood(moodState.from, moodState.to, e);
   const n = (m) => ({ night: 1, dusk: 0.5 }[m] ?? 0); life.setNight(n(moodState.from) + (n(moodState.to) - n(moodState.from)) * e);
 });
-function setMood(name) { if (name === moodState.to) return; moodState.from = moodState.to; moodState.to = name; moodState.k = 0; }
+// secs: how long the light takes to change (the mood buttons use 1.6 s; a film can take longer)
+function setMood(name, secs = 1.6) { if (name === moodState.to) return; moodState.from = moodState.to; moodState.to = name; moodState.k = 0; moodState.dur = secs; }
 
 H.start();
 H.spots.home = SPAWN;
+if (shouldPlayIntro()) playIntro(H, { focus0: [0, 1.5, BOOK.cz] });   // the first visit's entrance (intro.js)
 window.__paperWorld = {
   H, setMood, mood: () => moodState.to,
   spreads: SPREADS.map((s, i) => ({ id: s.id, title: s.title, plate: i + 1 })),
-  current: () => cur, busy: () => !!anim || !introDone, turnTo,
+  current: () => cur, busy: () => !!anim || !introDone, turnTo, jumpTo,
+  cats: () => LIFE.creatures.map(([h]) => h),
   door: () => SPREADS[cur].door,
   onChange: (fn) => listeners.push(fn),
 };
