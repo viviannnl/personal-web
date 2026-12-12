@@ -516,10 +516,12 @@ function variant(k) {
 const BACK_TO_FRONT = ['bamboo', 'teabush', 'hydrangea', 'flowers', 'rock', 'lantern', 'crate', 'bench', 'pot', 'tuft', 'cat'];
 function group(x, z, kinds, size = 1) {
   const rank = (k) => { const i = BACK_TO_FRONT.indexOf(k); return i < 0 ? BACK_TO_FRONT.length : i; };
-  kinds = kinds.slice().sort((a, b) => rank(a) - rank(b));
+  const swap = (BUILD && BUILD.swap) || {};
+  kinds = kinds.map((k) => swap[k] || k).sort((a, b) => rank(a) - rank(b));
   clusterLayout(x, z, { n: kinds.length, size: size * 4.6 * PIECE, seed: Math.round(x * 13 + z * 7) & 1023 }).forEach((c, i) => {
     if (!free(c.x, c.z, 0)) return;
     const k = kinds[i];
+    if (FILLERS[k]) { FILLERS[k](c.x, c.z, c.scale * size, c.yaw); return; }
     if (k === 'teabush') { teaBush(c.x, c.z, { yaw: c.yaw, scale: c.scale * size * 0.75 }); return; }
     if (k === 'hydrangea') { hydrangea(c.x, c.z, { scale: c.scale * size * 0.9 }); LIFE.flowers.push([c.x, c.z]); return; }
     const [pts, paint, materials] = variant(k);
@@ -644,13 +646,668 @@ const VIG = {
   },
 };
 
+// ---- China (the tea house): Huizhou white walls under ink-grey tiles, stepped horse-head walls, red lanterns, a tea
+// flag, a moon gate, a lotus pond under a willow, a square tea table. References: references/countries/china-teahouse
+const CN = { wall: '#f4f0e6', wallD: '#d9d3c4', tile: '#4d5257', tileL: '#727980', stone: '#a8a397', stoneL: '#c9c5bb', wood: '#5a3a2c', woodL: '#8a5a3c',
+  red: '#c8483a', redD: '#93302a', gold: '#d9a441', water: '#a3bdb3', waterD: '#86a499', lotus: '#e99aae', leaf: '#6f8f4c', leafL: '#93ad62', blue: '#3e5e98', willow: '#8fae5a' };
+const CJK = "'Kaiti SC', 'STKaiti', 'KaiTi', 'Songti SC', 'Noto Serif SC', serif";
+function hanzi(P, str, x, y, size, color) {
+  P.draw((g) => {
+    const m = g.getTransform(); g.setTransform(1, 0, 0, 1, 0, 0);
+    g.font = `700 ${Math.max(6, size * m.a)}px ${CJK}`; g.fillStyle = color; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(str, m.e + x * m.a, m.f + y * m.d);
+  });
+}
+// rain stains: soft grey streaks hanging from the top of a white wall (the Huizhou look)
+const stains = (P, box, n = 7) => P.draw((g) => {
+  for (let k = 0; k < n; k++) {
+    const x = box.x0 + box.w * (0.04 + (k + P.r() * 0.6) / n * 0.92), sw = box.w * (0.025 + P.r() * 0.04), sh = box.h * (0.1 + P.r() * 0.22);
+    const gr = g.createLinearGradient(0, box.y1, 0, box.y1 - sh); gr.addColorStop(0, 'rgba(110,108,100,0.32)'); gr.addColorStop(1, 'rgba(110,108,100,0)');
+    g.fillStyle = gr; g.fillRect(x, box.y1 - sh, sw, sh);
+  }
+});
+const plinth = (P, box, k = 0.11) => {
+  P.layer((g) => { g.fillStyle = CN.stone; g.fillRect(box.x0 - 1, box.y0 - 1, box.w + 2, box.h * k + 1); }, CN.stone, { lip: 0.7 });
+  P.draw((g) => { g.fillStyle = P2.rgba(P2.shade(CN.stone, -0.3), 0.5); for (let x = box.x0 + 0.5; x < box.x1; x += 1.1) g.fillRect(x, box.y0, 0.04, box.h * k); g.fillRect(box.x0, box.y0 + box.h * k * 0.5, box.w, 0.03); });
+};
+// a small grey tile hood with upturned ends (over a door, along a wall top): cx, y = its underside
+const tileHood = (g, cx, y, hw, th = 0.34) => D.poly(g, [[cx - hw - 0.3, y + th * 0.75], [cx - hw, y], [cx + hw, y], [cx + hw + 0.3, y + th * 0.75], [cx + hw, y + th], [cx - hw, y + th]]);
+const cnFrontPaint = ({ plaque = '茶馆' } = {}) => (P) => {
+  const { box, g } = P, w = box.w, h = box.h;
+  base2(P, CN.wall, 0.05); stains(P, box, 8); plinth(P, box);
+  // the door: a stone frame, a dark wood door with brass rings, a tiled hood and a lacquered plaque over it
+  const dy = box.y0 + h * 0.1, dh = h * 0.47;
+  P.layer((gg) => { gg.fillStyle = CN.stoneL; D.rect(gg, -0.95, dy, 1.9, dh + 0.22, 0.04); }, CN.stoneL, { lip: 0.7 });
+  P.layer((gg) => { gg.fillStyle = CN.wood; D.rect(gg, -0.68, dy, 1.36, dh, 0.03); }, CN.wood, { rim: 0.6 });
+  P.draw(() => { g.fillStyle = P2.shade(CN.wood, -0.3); g.fillRect(-0.025, dy, 0.05, dh); g.strokeStyle = CN.gold; g.lineWidth = 0.05; for (const x of [-0.2, 0.2]) { g.beginPath(); g.arc(x, dy + dh * 0.5, 0.09, 0, 7); g.stroke(); } });
+  const py = dy + dh + 0.42;
+  P.layer((gg) => { gg.fillStyle = '#2e2420'; D.rect(gg, -0.85, py - 0.24, 1.7, 0.48, 0.05); }, '#2e2420', { rim: 0.7 });
+  hanzi(P, plaque, 0, py, 0.36, CN.gold);
+  P.layer((gg) => { gg.fillStyle = CN.tile; tileHood(gg, 0, py + 0.34, 1.25); }, CN.tile, { lip: 0.8 });
+  P.draw(() => { g.fillStyle = CN.tileL; for (let x = -1.2; x <= 1.21; x += 0.3) { g.beginPath(); g.arc(x, py + 0.36, 0.08, 0, 7); g.fill(); } });
+  // small high windows: black frames, a lattice over a warm pane (they glow at night)
+  const ws = Math.min(0.9, w * 0.14), wy = box.y0 + h * 0.6;
+  const wx = [-w * 0.31, w * 0.31];
+  P.layer((gg) => { gg.fillStyle = '#2b2522'; for (const x of wx) D.rect(gg, x - ws / 2 - 0.12, wy - 0.12, ws + 0.24, ws + 0.24, 0.03); }, '#2b2522', { lip: 0.7 });
+  P.draw(() => { for (const x of wx) { g.fillStyle = C.pane; g.fillRect(x - ws / 2, wy, ws, ws); g.fillStyle = '#2b2522'; for (let k = 1; k < 4; k++) { g.fillRect(x - ws / 2 + ws * k / 4 - 0.025, wy, 0.05, ws); g.fillRect(x - ws / 2, wy + ws * k / 4 - 0.025, ws, 0.05); } } });
+  P.glow((gc) => { for (const x of wx) gc.fillRect(x - ws / 2, wy, ws, ws); });
+  P.innerShade('#3a3a36', { alpha: 0.22, blurPx: 10 });
+};
+const cnGablePaint = (P) => { const { box } = P; base2(P, CN.wall, 0.06); stains(P, box, 5); plinth(P, box); P.innerShade('#3a3a36', { alpha: 0.25, blurPx: 10 }); };
+// ink-grey tiles: rows of channel tiles running down the slope, round tile ends along the eave
+const cnRoofPaint = (P) => {
+  const { box, g } = P; base2(P, CN.tile, 0.06);
+  P.layer((gg) => { gg.fillStyle = P2.shade(CN.tile, -0.25); for (let x = box.x0; x < box.x1; x += 0.34) gg.fillRect(x, box.y0 - 1, 0.13, box.h + 2); }, P2.shade(CN.tile, -0.25), { lip: 0.4 });
+  P.draw(() => { g.fillStyle = CN.tileL; for (let x = box.x0 + 0.06; x < box.x1; x += 0.34) { g.beginPath(); g.arc(x, box.y0 + 0.1, 0.09, 0, 7); g.fill(); } });
+  P.innerShade(P2.shade(CN.tile, -0.6), { alpha: 0.3, blurPx: 10 });
+};
+// the ridge: a dark ridge with curled ends (it rides the roof's ridge frame)
+const ridgePts = (w) => P2.shape.fromDrawing((g) => { D.rect(g, -w / 2, 0, w, 0.3, 0.05); for (const s of [-1, 1]) { D.poly(g, [[s * w / 2, 0], [s * (w / 2 + 0.25), 0.05], [s * (w / 2 + 0.45), 0.6], [s * (w / 2 + 0.2), 0.45], [s * (w / 2 - 0.05), 0.3]]); } }, { w: w + 1.1, h: 0.7, name: 'ridge' });
+const ridgePaint = (P) => { base2(P, P2.shade(CN.tile, -0.1), 0.06); P.marks('hatch', { color: CN.tileL, alpha: 0.35, size: 0.05 }); P.innerShade('#1c1e20', { alpha: 0.3, blurPx: 4 }); };
+// horse-head walls: stepped white firewalls with tile caps and upturned ends, standing at the front corners
+const horsePts = (tall) => P2.shape.fromDrawing((g) => {
+  const lo = tall - 0.8;
+  D.rect(g, -0.55, 0, 1.1, lo); D.rect(g, -0.22, 0, 0.44, tall);
+  for (const [hw, y] of [[0.55, lo], [0.22, tall]]) D.poly(g, [[-hw - 0.12, y - 0.04], [hw + 0.12, y - 0.04], [hw + 0.32, y + 0.36], [hw + 0.05, y + 0.22], [-hw - 0.05, y + 0.22], [-hw - 0.32, y + 0.36]]);
+}, { w: 1.9, h: tall + 0.45, name: 'horse-head wall' });
+const horsePaint = (tall) => (P) => {
+  const { box, g } = P, lo = tall - 0.8; base2(P, CN.wall, 0.05); stains(P, { ...box, y1: lo }, 3);
+  P.layer((gg) => { gg.fillStyle = CN.tile; for (const [hw, y] of [[0.55, lo], [0.22, tall]]) D.poly(gg, [[-hw - 0.12, y - 0.04], [hw + 0.12, y - 0.04], [hw + 0.32, y + 0.36], [hw + 0.05, y + 0.22], [-hw - 0.05, y + 0.22], [-hw - 0.32, y + 0.36]]); }, CN.tile, { lip: 0.8 });
+  P.draw(() => { g.fillStyle = CN.tileL; for (const [hw, y] of [[0.55, lo], [0.22, tall]]) g.fillRect(-hw - 0.05, y + 0.14, 2 * hw + 0.1, 0.05); });
+  P.layer((gg) => { gg.fillStyle = CN.stone; gg.fillRect(box.x0 - 1, box.y0 - 1, box.w + 2, 0.45); }, CN.stone, { lip: 0.6 });
+  P.innerShade('#3a3a36', { alpha: 0.25, blurPx: 6 });
+};
+// a red paper lantern: a cord, gold caps, a red body with ribs, a tassel
+const redLanternPts = () => P2.shape.fromDrawing((g) => { D.rect(g, -0.03, 1.2, 0.06, 0.45); D.rect(g, -0.2, 1.08, 0.4, 0.16, 0.03); D.ell(g, 0, 0.72, 0.42, 0.4); D.rect(g, -0.2, 0.28, 0.4, 0.14, 0.03); D.rect(g, -0.05, 0, 0.1, 0.32); }, { w: 0.95, h: 1.7, name: 'red lantern' });
+const redLanternPaint = (P) => {
+  const { g } = P; P.fill(CN.gold);
+  P.layer((gg) => { gg.fillStyle = CN.red; D.ell(gg, 0, 0.72, 0.42, 0.4); }, CN.red, { rim: 0.6 });
+  P.draw(() => { g.strokeStyle = P2.rgba(CN.redD, 0.8); g.lineWidth = 0.035; for (const k of [-0.5, 0, 0.5]) { g.beginPath(); g.ellipse(0, 0.72, 0.42 * Math.abs(k) + 0.02, 0.4, 0, 0, 7); g.stroke(); } g.fillStyle = '#ffe0a0'; g.beginPath(); g.ellipse(-0.1, 0.8, 0.1, 0.16, 0, 0, 7); g.fill(); });
+  P.glow((gc) => { gc.beginPath(); gc.ellipse(-0.1, 0.8, 0.1, 0.16, 0, 0, 7); gc.fill(); });
+  P.layer((gg) => { gg.fillStyle = CN.redD; D.rect(gg, -0.05, 0, 0.1, 0.3); }, CN.redD);
+};
+// a lantern post: a dark wood post with an arm, the red lantern hanging from it (the stone toro's place)
+const lanternPostPts = () => P2.shape.fromDrawing((g) => { D.rect(g, -0.12, 0, 0.24, 3.0); D.rect(g, -0.12, 2.8, 1.0, 0.16); D.rect(g, 0.68, 2.2, 0.04, 0.6); D.ell(g, 0.7, 1.75, 0.42, 0.4); D.rect(g, 0.52, 2.08, 0.36, 0.14); D.rect(g, 0.52, 1.28, 0.36, 0.14); D.rect(g, 0.65, 1.0, 0.1, 0.3); D.rect(g, -0.3, 0, 0.6, 0.2, 0.05); }, { w: 2.4, h: 3.1, name: 'lantern post' });
+const lanternPostPaint = (P) => {
+  const { g } = P; base2(P, CN.wood, 0.08);
+  P.layer((gg) => { gg.fillStyle = CN.gold; D.rect(gg, 0.52, 2.08, 0.36, 0.14); D.rect(gg, 0.52, 1.28, 0.36, 0.14); }, CN.gold);
+  P.layer((gg) => { gg.fillStyle = CN.red; D.ell(gg, 0.7, 1.75, 0.42, 0.4); }, CN.red, { rim: 0.6 });
+  P.draw(() => { g.strokeStyle = P2.rgba(CN.redD, 0.8); g.lineWidth = 0.035; for (const k of [0.02, 0.22]) { g.beginPath(); g.ellipse(0.7, 1.75, k, 0.4, 0, 0, 7); g.stroke(); } g.fillStyle = '#ffe0a0'; g.beginPath(); g.ellipse(0.6, 1.83, 0.1, 0.15, 0, 0, 7); g.fill(); });
+  P.glow((gc) => { gc.beginPath(); gc.ellipse(0.6, 1.83, 0.1, 0.15, 0, 0, 7); gc.fill(); });
+  P.layer((gg) => { gg.fillStyle = CN.redD; D.rect(gg, 0.65, 1.0, 0.1, 0.3); }, CN.redD);
+  P.innerShade('#1e120c', { alpha: 0.3, blurPx: 4 });
+};
+// the tea flag (cha huang): a bamboo pole and crossbar, a cream banner with a red border and a big 茶
+const teaFlagPts = () => P2.shape.fromDrawing((g) => { D.rect(g, -0.1, 0, 0.2, 5.2); D.rect(g, -0.1, 4.9, 1.7, 0.14); D.poly(g, [[0.2, 4.9], [1.5, 4.9], [1.5, 2.3], [1.15, 2.55], [0.85, 2.3], [0.55, 2.55], [0.2, 2.3]]); }, { w: 3.4, h: 5.3, name: 'tea flag' });
+const teaFlagPaint = (P) => {
+  base2(P, C.bamboo, 0.1);
+  P.layer((g) => { g.fillStyle = CN.red; D.poly(g, [[0.2, 4.9], [1.5, 4.9], [1.5, 2.3], [1.15, 2.55], [0.85, 2.3], [0.55, 2.55], [0.2, 2.3]]); }, CN.red, { rim: 0.6 });
+  P.layer((g) => { g.fillStyle = C.cream; D.rect(g, 0.32, 2.75, 1.06, 2.0, 0.03); }, C.cream, { lip: 0.6 });
+  hanzi(P, '茶', 0.85, 3.75, 0.95, '#2e2420');
+  P.marks('hatch', { color: P2.shade(C.cream, -0.2), alpha: 0.25, size: 0.04, region: { x0: 0.32, x1: 1.38, y0: 2.75, y1: 4.75 } });
+};
+// a moon gate: a white garden wall with a round opening and a tiled cap (you see the page through it)
+const MOON = { w: 5.2, h: 3.4, r: 1.25, cy: 1.55 };
+const moonGatePts = () => P2.shape.fromDrawing((g) => { D.rect(g, -MOON.w / 2, 0, MOON.w, MOON.h); tileHood(g, 0, MOON.h - 0.05, MOON.w / 2, 0.42); }, { w: MOON.w + 0.8, h: MOON.h + 0.5, name: 'moon gate' });
+const moonHole = () => Array.from({ length: 40 }, (_, i) => { const a = (i / 40) * Math.PI * 2; return [Math.cos(a) * MOON.r, MOON.cy + Math.sin(a) * MOON.r]; });
+const moonGatePaint = (P) => {
+  const { box, g } = P; base2(P, CN.wall, 0.05); stains(P, { ...box, y1: MOON.h }, 6); plinth(P, { ...box, y1: MOON.h, h: MOON.h }, 0.1);
+  P.layer((gg) => { gg.strokeStyle = CN.stoneL; gg.lineWidth = 0.22; gg.beginPath(); gg.arc(0, MOON.cy, MOON.r + 0.1, 0, 7); gg.stroke(); }, CN.stoneL, { lip: 0.6 });
+  P.layer((gg) => { gg.fillStyle = CN.tile; tileHood(gg, 0, MOON.h - 0.05, MOON.w / 2, 0.42); }, CN.tile, { lip: 0.8 });
+  P.draw(() => { g.fillStyle = CN.tileL; for (let x = -MOON.w / 2; x <= MOON.w / 2; x += 0.32) { g.beginPath(); g.arc(x, MOON.h, 0.08, 0, 7); g.fill(); } });
+  P.layer((gg) => { for (let k = 0; k < 6; k++) { gg.fillStyle = k % 2 ? C.bamboo : P2.shade(C.bamboo, -0.2); P2.fillLeaf(gg, -MOON.w / 2 + 0.3 + k * 0.18, 0.4 + k * 0.25, 0.5, 0.9 + k * 0.2, 0.25); } }, C.bamboo);   // a bamboo sprig against the wall
+  P.innerShade('#3a3a36', { alpha: 0.22, blurPx: 8 });
+};
+// a weeping willow: a cross tree whose long green strands hang to the ground
+const willowPts = (h) => P2.roughen(P2.shape.radial(rnd, { cx: 0, cy: h * 0.6, rx: h * 0.36, ry: h * 0.42, lobes: 9, depth: 0.1, stalk: { w: h * 0.07, base: 0 } }), rnd);
+const willowPaint = (P) => {
+  const { box } = P, cx = (box.x0 + box.x1) / 2;
+  base2(P, '#86a457', 0.1);
+  P.layer((g) => { g.fillStyle = '#6a4c34'; g.fillRect(cx - box.w * 0.06, box.y0 - 1, box.w * 0.12, box.h * 0.5); for (let k = 0; k < 4; k++) { const a = -0.8 + k * 0.53; P2.fillLimb(g, cx, box.y0 + box.h * 0.45, cx + Math.sin(a) * box.w * 0.2, box.y0 + box.h * 0.62, cx + Math.sin(a) * box.w * 0.32, box.y0 + box.h * 0.8, box.w * 0.04, box.w * 0.012); } }, '#6a4c34');
+  P.layer((g) => {   // the strands: long thin leaf chains hanging down
+    for (let k = 0; k < 14; k++) {
+      const x = box.x0 + box.w * (0.08 + k / 13 * 0.84), y0 = box.y0 + box.h * (0.82 + P.r() * 0.14), L = box.h * (0.35 + P.r() * 0.25);
+      g.fillStyle = P.r() < 0.5 ? CN.willow : P2.shade(CN.willow, -0.18);
+      for (let j = 0; j < 7; j++) P2.fillLeaf(g, x + Math.sin(j * 1.3 + k) * box.w * 0.015, y0 - (j / 7) * L, box.w * 0.08, Math.PI / 2 + Math.sin(j + k) * 0.2, 0.22);
+    }
+  }, CN.willow);
+  P.innerShade('#26341a', { alpha: 0.3, blurPx: 8 });
+};
+const willow = (x, z, s = 1) => { const h = between(7, 8) * s; return popup(willowPts(h), willowPaint, { x, z, cross: true, sway: 0.8, solid: 0.6 }); };
+// a lotus flower on its stalk, and a pink bud
+const lotusPts = (bud) => P2.shape.fromDrawing((g) => { D.rect(g, -0.04, 0, 0.08, 0.9); if (bud) D.ell(g, 0, 1.12, 0.2, 0.3); else { for (const a of [-0.9, -0.45, 0, 0.45, 0.9]) D.ell(g, Math.sin(a) * 0.3, 1.05 + Math.cos(a) * 0.12, 0.16, 0.34, a * 0.7); } }, { w: 1.1, h: 1.5, name: 'lotus' });
+const lotusPaint = (P) => {
+  P.fill('#7c9a52');
+  P.layer((g) => { g.fillStyle = CN.lotus; g.beginPath(); g.ellipse(0, 1.08, 0.5, 0.42, 0, 0, 7); g.fill(); }, CN.lotus, { rim: 0.6 });
+  P.draw((g) => { g.fillStyle = '#fbe3ea'; g.beginPath(); g.ellipse(-0.05, 1.18, 0.12, 0.2, 0, 0, 7); g.fill(); g.fillStyle = CN.gold; g.beginPath(); g.arc(0, 1.02, 0.07, 0, 7); g.fill(); });
+};
+// the square tea table (ba xian zhuo) with a purple-clay teapot and two cups standing on it
+const teaTablePts = () => P2.shape.fromDrawing((g) => { D.rect(g, -1.1, 0.95, 2.2, 0.18, 0.03); D.rect(g, -1.0, 0, 0.16, 1.0); D.rect(g, 0.84, 0, 0.16, 1.0); D.rect(g, -0.95, 0.7, 1.9, 0.12); D.ell(g, -0.15, 1.38, 0.32, 0.26); D.rect(g, -0.2, 1.58, 0.1, 0.12); D.poly(g, [[0.12, 1.35], [0.45, 1.55], [0.42, 1.62], [0.1, 1.48]]); D.rect(g, 0.55, 1.12, 0.2, 0.18, 0.04); D.rect(g, -0.75, 1.12, 0.2, 0.18, 0.04); }, { w: 2.4, h: 1.8, name: 'tea table' });
+const teaTablePaint = (P) => {
+  woodPaint(CN.woodL, 1)(P);
+  P.layer((g) => { g.fillStyle = '#7a3f34'; D.ell(g, -0.15, 1.38, 0.32, 0.26); D.rect(g, -0.2, 1.58, 0.1, 0.12); D.poly(g, [[0.12, 1.35], [0.45, 1.55], [0.42, 1.62], [0.1, 1.48]]); }, '#7a3f34', { rim: 0.6 });   // zisha teapot
+  P.layer((g) => { g.fillStyle = '#f4f2ec'; D.rect(g, 0.55, 1.12, 0.2, 0.18, 0.04); D.rect(g, -0.75, 1.12, 0.2, 0.18, 0.04); }, '#f4f2ec');
+  P.draw((g) => { g.fillStyle = CN.blue; g.fillRect(0.57, 1.18, 0.16, 0.04); g.fillRect(-0.73, 1.18, 0.16, 0.04); });
+};
+// blue-and-white porcelain planters for the door
+const qinghuaPaint = (P) => {
+  const { box } = P; P.fill('#6f8f4c');
+  P.layer((g) => { g.fillStyle = '#f2f0ea'; g.beginPath(); g.moveTo(-0.38, 0); g.lineTo(0.38, 0); g.lineTo(0.48, 0.6); g.lineTo(-0.48, 0.6); g.closePath(); g.fill(); }, '#f2f0ea', { rim: 0.6 });
+  P.draw((g) => { g.strokeStyle = CN.blue; g.lineWidth = 0.05; g.beginPath(); g.moveTo(-0.44, 0.5); g.lineTo(0.44, 0.5); g.stroke(); g.beginPath(); for (let k = 0; k < 4; k++) g.arc(-0.27 + k * 0.18, 0.28, 0.07, 0, 7); g.stroke(); g.fillStyle = CN.blue; g.fillRect(-0.38, 0.03, 0.76, 0.05); });
+  P.marks('dot', { color: CN.lotus, alpha: 0.7, size: 0.06, density: 0.3, region: { ...box, y0: 0.8 } });
+};
+const VIG_CN = {
+  // a lotus pond under a willow: printed water with lily pads, a few flowers and buds standing in it
+  lotus(x, z) {
+    printOn(({ g, X, Z, r }) => {
+      g.fillStyle = CN.waterD; g.beginPath(); g.ellipse(X(x), Z(z), 3.5 * PPU, 2.3 * PPU, -0.1, 0, 7); g.fill();
+      g.fillStyle = CN.water; g.beginPath(); g.ellipse(X(x) - 3, Z(z) - 3, 3.25 * PPU, 2.05 * PPU, -0.1, 0, 7); g.fill();
+      g.strokeStyle = 'rgba(255,255,255,0.45)'; g.lineWidth = 2; for (let k = 0; k < 6; k++) { g.beginPath(); g.ellipse(X(x - 2 + r() * 4), Z(z - 1 + r() * 2), 18 + r() * 14, 5, 0, 0, Math.PI); g.stroke(); }
+      for (let k = 0; k < 11; k++) { const a = r() * 6.28, d = Math.sqrt(r()) * 0.85, px = X(x + Math.cos(a) * 3 * d), pz = Z(z + Math.sin(a) * 1.9 * d), rr = (0.35 + r() * 0.3) * PPU; g.fillStyle = r() < 0.5 ? CN.leaf : CN.leafL; g.beginPath(); g.moveTo(px, pz); g.arc(px, pz, rr, a + 0.35, a + 6.0); g.closePath(); g.fill(); g.strokeStyle = P2.rgba('#3f5a2c', 0.5); g.lineWidth = 1.2; g.stroke(); }
+      g.strokeStyle = CN.stone; g.lineWidth = 0.28 * PPU; g.setLineDash([0.5 * PPU, 0.18 * PPU]); g.beginPath(); g.ellipse(X(x), Z(z), 3.6 * PPU, 2.4 * PPU, -0.1, 0, 7); g.stroke(); g.setLineDash([]);
+    });
+    for (const [dx, dz, bud, s] of [[-1.2, 0.2, false, 1], [0.6, -0.6, true, 0.9], [1.6, 0.6, false, 0.85], [-0.2, 1.1, true, 0.8]]) put(lotusPts(bud), lotusPaint, { x: x + dx, z: z + dz, scale: s, sway: 0.4 });
+    if (free(x - 3.6, z - 2.6, -0.8)) willow(x - 3.6, z - 2.6, 0.9);
+    mark(x, z, 3.8);
+  },
+  // tea in the courtyard: the square table and two bamboo stools on a woven mat
+  teatable(x, z) {
+    printOn(({ g, X, Z }) => { g.save(); g.translate(X(x), Z(z)); g.rotate(0.06); const s = 0.5 * PPU; for (let i = -5; i < 5; i++) for (let j = -3; j < 3; j++) { g.fillStyle = (i + j) % 2 ? 'rgba(214,190,140,0.9)' : 'rgba(232,214,170,0.9)'; g.fillRect(i * s, j * s, s, s); } g.strokeStyle = 'rgba(160,120,70,0.6)'; g.lineWidth = 3; g.strokeRect(-5 * s, -3 * s, 10 * s, 6 * s); g.restore(); });
+    put(teaTablePts(), teaTablePaint, { x, z: z - 0.3, yaw: -0.1, solid: 0.9 });
+    put(...variant('pot').slice(0, 2), { x: x + 2.4, z: z - 0.9, scale: 0.9 });
+    const cat = put(...catPiece('#efe4d2'), { x: x - 2.2, z: z + 0.8, yaw: 0.3, scale: ONE * 1.2 }); if (cat) LIFE.creatures.push([cat, 'pet']);
+    mark(x, z, 3.4);
+  },
+};
+
+// ---- Germany (the workshop): a half-timbered house (dark oak beams on cream plaster, beaver-tail tiles, geraniums in
+// the window boxes), a wrought-iron hanging sign, a gate tower with a clock, firs, a barrel and a workbench on cobbles.
+// References: references/countries/germany
+const DE = { plaster: '#f3e8d2', beam: '#6b3a26', beamL: '#8a5236', red: '#a5452f', roof: '#ad573c', shutter: '#4f7a5e', geranium: '#d8433a',
+  iron: '#2f2b29', stone: '#b4aa98', cobble: '#c9bfae', cobbleD: '#a89d8a', fir: '#3f6440', firL: '#5c8452', gold: '#d4a24a' };
+// the timber frame over a plaster panel: posts every `bay`, rails, braces in the end bays, St Andrew's crosses under windows
+function timber(P, box, { y0, y1, bay, crossAt = [], braceEnds = true }) {
+  const bw = 0.17, posts = [];
+  for (let x = box.x0 + 0.02; x <= box.x1 + 0.01; x += bay) posts.push(Math.min(x, box.x1 - bw));
+  P.layer((g) => {
+    g.fillStyle = DE.beam;
+    g.fillRect(box.x0 - 1, y0 - bw / 2, box.w + 2, bw); g.fillRect(box.x0 - 1, y1 - bw, box.w + 2, bw);   // sill and top rail
+    for (const x of posts) g.fillRect(x, y0, bw, y1 - y0);
+    const brace = (xa, ya, xb, yb) => { g.save(); g.translate(xa, ya); g.rotate(Math.atan2(yb - ya, xb - xa)); g.fillRect(0, -bw * 0.45, Math.hypot(xb - xa, yb - ya), bw * 0.9); g.restore(); };
+    if (braceEnds && posts.length > 2) { brace(posts[0] + bw, y0, posts[1], y1 - bw); brace(posts[posts.length - 1], y0, posts[posts.length - 2] + bw, y1 - bw); }
+    for (const cx of crossAt) { const hw = bay * 0.42, ym = y0 + (y1 - y0) * 0.3; brace(cx - hw, y0, cx + hw, ym); brace(cx - hw, ym, cx + hw, y0); }
+  }, DE.beam, { lip: 0.6 });
+  P.marks('hatch', { color: P2.shade(DE.beam, -0.4), alpha: 0.25, size: 0.04, angle: 1.5 });
+}
+// a German window: white frame, four panes, green shutters, a box of red geraniums under it
+function deWindow(P, x, y, s) {
+  const { g } = P;
+  P.layer((gg) => { gg.fillStyle = DE.shutter; gg.fillRect(x - s * 0.95, y, s * 0.4, s * 1.2); gg.fillRect(x + s * 0.55, y, s * 0.4, s * 1.2); }, DE.shutter, { lip: 0.7 });
+  P.draw(() => { g.fillStyle = P2.shade(DE.shutter, -0.25); for (const sx of [-1, 1]) for (let k = 1; k < 5; k++) g.fillRect(x + sx * s * 0.75 - s * 0.15, y + k * s * 0.24, s * 0.3, 0.04); });
+  P.layer((gg) => { gg.fillStyle = '#f8f4ea'; gg.fillRect(x - s * 0.55, y - 0.05, s * 1.1, s * 1.3); }, '#f8f4ea', { lip: 0.7 });
+  P.draw(() => { g.fillStyle = C.pane; g.fillRect(x - s * 0.45, y + 0.04, s * 0.9, s * 1.12); g.fillStyle = '#f8f4ea'; g.fillRect(x - 0.03, y, 0.06, s * 1.2); g.fillRect(x - s * 0.5, y + s * 0.58, s, 0.06); g.fillStyle = '#fff0c4'; g.fillRect(x - s * 0.35, y + s * 0.7, s * 0.25, s * 0.3); });
+  P.glow((gc) => gc.fillRect(x - s * 0.45, y + 0.04, s * 0.9, s * 1.12));
+  P.layer((gg) => { gg.fillStyle = DE.beamL; gg.fillRect(x - s * 0.62, y - s * 0.3, s * 1.24, s * 0.22); }, DE.beamL, { lip: 0.7 });
+  P.layer((gg) => { for (let k = 0; k < 6; k++) { gg.fillStyle = k % 2 ? DE.geranium : '#6f8f4c'; gg.beginPath(); gg.arc(x - s * 0.55 + k * s * 0.22, y - s * 0.08 + (k % 2) * 0.05, s * 0.13, 0, 7); gg.fill(); } }, DE.geranium);
+}
+const deFrontPaint = ({ sign = 'builds' } = {}) => (P) => {
+  const { box, g } = P, w = box.w, h = box.h, mid = box.y0 + h * 0.46;
+  base2(P, DE.plaster, 0.05);
+  // ground floor: a stone base, an arched oak door, a shop window; the upper floor is timber-framed
+  P.layer((gg) => { gg.fillStyle = DE.stone; gg.fillRect(box.x0 - 1, box.y0 - 1, w + 2, h * 0.08 + 1); }, DE.stone, { lip: 0.6 });
+  timber(P, box, { y0: mid, y1: box.y1, bay: w / 6, crossAt: [box.x0 + w * 0.25, box.x0 + w * 0.75] });
+  P.layer((gg) => { gg.fillStyle = DE.beam; gg.fillRect(box.x0 - 1, box.y0, 0.2, mid - box.y0); gg.fillRect(box.x1 - 0.2, box.y0, 1.2, mid - box.y0); }, DE.beam, { lip: 0.6 });
+  const dw = 1.25, dh = h * 0.36, dx = -w * 0.18;
+  P.layer((gg) => { gg.fillStyle = DE.stone; D.rect(gg, dx - dw / 2 - 0.14, box.y0 + h * 0.06, dw + 0.28, dh + 0.2, dw / 2 + 0.14); }, DE.stone, { lip: 0.6 });
+  P.layer((gg) => { gg.fillStyle = DE.beamL; D.rect(gg, dx - dw / 2, box.y0 + h * 0.06, dw, dh, dw / 2); }, DE.beamL, { rim: 0.6 });
+  P.draw(() => { g.fillStyle = P2.shade(DE.beamL, -0.3); for (let k = 1; k < 4; k++) g.fillRect(dx - dw / 2 + k * dw / 4 - 0.02, box.y0 + h * 0.06, 0.04, dh * 0.8); g.fillStyle = DE.gold; g.beginPath(); g.arc(dx + dw * 0.28, box.y0 + h * 0.22, 0.06, 0, 7); g.fill(); });
+  const sx = w * 0.2, sw = w * 0.28, sy = box.y0 + h * 0.12, sh = h * 0.24;   // the shop window, a gear and a saw in it
+  P.layer((gg) => { gg.fillStyle = DE.beam; gg.fillRect(sx - sw / 2 - 0.12, sy - 0.12, sw + 0.24, sh + 0.24); }, DE.beam, { lip: 0.6 });
+  P.draw(() => { g.fillStyle = C.pane; g.fillRect(sx - sw / 2, sy, sw, sh); g.fillStyle = P2.rgba(DE.iron, 0.55); g.beginPath(); g.arc(sx - sw * 0.2, sy + sh * 0.45, sh * 0.28, 0, 7); g.fill(); g.fillRect(sx + sw * 0.05, sy + sh * 0.2, sw * 0.35, sh * 0.12); g.fillStyle = DE.beam; g.fillRect(sx - 0.03, sy, 0.06, sh); });
+  P.glow((gc) => gc.fillRect(sx - sw / 2, sy, sw, sh));
+  for (const x of [-w * 0.3, 0, w * 0.3]) deWindow(P, x, mid + h * 0.12, Math.min(0.62, w * 0.1));
+  if (sign) { const sy2 = mid - h * 0.06; P.layer((gg) => { gg.fillStyle = '#f8f4ea'; D.rect(gg, dx - 0.85, sy2 - 0.22, 1.7, 0.44, 0.06); }, '#f8f4ea', { rim: 0.8 }); text(P, sign, dx, sy2, 0.32, DE.beam); }
+  P.innerShade('#4a3018', { alpha: 0.22, blurPx: 10 });
+};
+const deGablePaint = (P) => {
+  const { box } = P; base2(P, DE.plaster, 0.05);
+  P.layer((gg) => { gg.fillStyle = DE.stone; gg.fillRect(box.x0 - 1, box.y0 - 1, box.w + 2, box.h * 0.06 + 1); }, DE.stone, { lip: 0.6 });
+  timber(P, box, { y0: box.y0 + box.h * 0.3, y1: box.y1 + 0.2, bay: box.w / 3, braceEnds: true });
+  P.innerShade('#4a3018', { alpha: 0.25, blurPx: 10 });
+};
+// the guild sign: a wrought-iron arm with scrolls, a gear-shaped board hanging from it (stands at the house's corner)
+const ironSignPts = () => P2.shape.fromDrawing((g) => { D.rect(g, -0.08, 0, 0.16, 2.6); D.rect(g, -0.08, 2.45, 1.9, 0.12); D.poly(g, [[0.08, 1.7], [0.2, 1.7], [1.2, 2.47], [1.0, 2.47]]); D.rect(g, 1.35, 1.95, 0.04, 0.5); const r = 0.55; for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; D.rect(g, 1.37 + Math.cos(a) * r - 0.12, 1.4 + Math.sin(a) * r - 0.12, 0.24, 0.24, 0.04); } D.ell(g, 1.37, 1.4, r, r); }, { w: 4.4, h: 2.7, name: 'iron sign' });
+const ironSignPaint = (P) => {
+  const { g } = P; base2(P, DE.iron, 0.12);
+  P.layer((gg) => { gg.fillStyle = DE.gold; gg.beginPath(); gg.arc(1.37, 1.4, 0.5, 0, 7); gg.fill(); }, DE.gold, { rim: 0.7 });
+  P.layer((gg) => { gg.fillStyle = DE.iron; gg.beginPath(); gg.arc(1.37, 1.4, 0.2, 0, 7); gg.fill(); gg.fillRect(1.0, 1.36, 0.74, 0.08); gg.fillRect(1.33, 1.03, 0.08, 0.74); }, DE.iron);
+  P.draw(() => { g.strokeStyle = P2.shade(DE.iron, 0.35); g.lineWidth = 0.05; g.beginPath(); g.arc(0.5, 2.25, 0.18, 0, 5); g.stroke(); g.beginPath(); g.arc(0.9, 2.25, 0.14, 3, 8); g.stroke(); });
+};
+// a gate tower (after Rothenburg's): a stone arch at the foot, a plaster shaft with a clock, a steep red spire
+const towerPts = () => P2.shape.fromDrawing((g) => { D.rect(g, -1.3, 0, 2.6, 6.6); D.poly(g, [[-1.55, 6.5], [1.55, 6.5], [0, 9.6]]); D.rect(g, -0.05, 9.4, 0.1, 0.7); D.ell(g, 0, 10.15, 0.14, 0.14); }, { w: 3.4, h: 10.4, name: 'gate tower' });
+const towerPaint = (P) => {
+  const { box, g } = P; base2(P, DE.plaster, 0.06);
+  P.layer((gg) => { gg.fillStyle = DE.stone; gg.fillRect(-1.4, -0.1, 2.8, 2.9); }, DE.stone, { lip: 0.6 });
+  P.draw(() => { g.fillStyle = P2.rgba(P2.shade(DE.stone, -0.3), 0.5); for (let y = 0.3; y < 2.8; y += 0.45) for (let x = -1.3 + ((y * 10) % 2 ? 0.3 : 0); x < 1.3; x += 0.6) g.fillRect(x, y, 0.5, 0.04); });
+  P.layer((gg) => { gg.fillStyle = '#3e3028'; gg.beginPath(); gg.moveTo(-0.75, 0); gg.lineTo(-0.75, 1.6); gg.arc(0, 1.6, 0.75, Math.PI, 0, true); gg.lineTo(0.75, 0); gg.closePath(); gg.fill(); }, '#3e3028');
+  P.layer((gg) => { gg.fillStyle = '#f8f4ea'; gg.beginPath(); gg.arc(0, 4.9, 0.62, 0, 7); gg.fill(); }, '#f8f4ea', { rim: 0.8 });
+  P.draw(() => { g.strokeStyle = DE.iron; g.lineWidth = 0.08; g.beginPath(); g.arc(0, 4.9, 0.62, 0, 7); g.stroke(); g.lineWidth = 0.09; g.beginPath(); g.moveTo(0, 4.9); g.lineTo(0, 5.35); g.moveTo(0, 4.9); g.lineTo(0.3, 4.75); g.stroke(); for (let k = 0; k < 12; k++) { const a = k / 12 * 6.283; g.fillStyle = DE.iron; g.fillRect(Math.cos(a) * 0.5 - 0.03, 4.9 + Math.sin(a) * 0.5 - 0.03, 0.06, 0.06); } });
+  for (const y of [3.4, 6.0]) { P.layer((gg) => { gg.fillStyle = DE.beam; gg.fillRect(-0.32, y - 0.4, 0.64, 0.8); }, DE.beam); P.draw(() => { g.fillStyle = C.pane; g.fillRect(-0.22, y - 0.3, 0.44, 0.6); }); P.glow((gc) => gc.fillRect(-0.22, y - 0.3, 0.44, 0.6)); }
+  P.layer((gg) => { gg.fillStyle = DE.red; gg.beginPath(); gg.moveTo(-1.55, 6.5); gg.lineTo(1.55, 6.5); gg.lineTo(0, 9.6); gg.closePath(); gg.fill(); }, DE.red, { lip: 0.7 });
+  P2.scallopTiles(P, { x0: -1.5, x1: 1.5, y0: 6.5, y1: 9.5, w: 3, h: 3 }, { color: DE.red, rows: 6 });
+  P.layer((gg) => { gg.fillStyle = DE.gold; gg.fillRect(-0.05, 9.4, 0.1, 0.7); gg.beginPath(); gg.arc(0, 10.15, 0.14, 0, 7); gg.fill(); }, DE.gold);
+  P.innerShade('#3a2a1c', { alpha: 0.25, blurPx: 10 });
+};
+// a silver fir: stacked drooping tiers, dark and light needles (a crossed tree)
+const firPts = (h) => P2.shape.fromDrawing((g) => { D.rect(g, -h * 0.04, 0, h * 0.08, h * 0.25); for (let k = 0; k < 5; k++) { const y = h * (0.18 + k * 0.16), hw = h * (0.3 - k * 0.05); D.poly(g, [[-hw, y], [hw, y], [hw * 0.55, y + h * 0.1], [0, y + h * 0.26], [-hw * 0.55, y + h * 0.1]]); } }, { w: h * 0.7, h: h * 1.12, name: 'fir' });
+const firPaint = (P) => {
+  const { box } = P; base2(P, DE.fir, 0.1);
+  P.layer((g) => { g.fillStyle = '#5a3c28'; g.fillRect(-box.w * 0.05, box.y0 - 1, box.w * 0.1, box.h * 0.3); }, '#5a3c28');
+  P.layer((g) => { for (let k = 0; k < 5; k++) { const y = box.y0 + box.h * (0.2 + k * 0.155), hw = box.h * (0.27 - k * 0.048); g.fillStyle = k % 2 ? DE.firL : P2.shade(DE.firL, -0.1); g.beginPath(); g.moveTo(-hw, y); g.quadraticCurveTo(0, y + box.h * 0.05, hw, y); g.lineTo(0, y + box.h * 0.12); g.closePath(); g.fill(); } }, DE.firL, { lip: 0.5 });
+  P.marks('hatch', { color: '#a9c48a', alpha: 0.3, size: 0.05, angle: 0.8 });
+  P.innerShade('#16261a', { alpha: 0.35, blurPx: 8 });
+};
+const fir = (x, z, s = 1) => { const h = between(6.5, 8) * s; return popup(firPts(h), firPaint, { x, z, cross: true, sway: 0.3, solid: 0.6 }); };
+// a beer barrel: staves and iron hoops
+const barrelPts = () => P2.shape.fromDrawing((g) => { D.ell(g, 0, 0.7, 0.58, 0.72); D.rect(g, -0.48, 0, 0.96, 1.4, 0.1); }, { w: 1.3, h: 1.5, name: 'barrel' });
+const barrelPaint = (P) => {
+  const { g } = P; base2(P, DE.beamL, 0.12);
+  P.draw(() => { g.fillStyle = P2.rgba(P2.shade(DE.beamL, -0.35), 0.6); for (let k = -2; k <= 2; k++) g.fillRect(k * 0.2 - 0.015, 0, 0.03, 1.4); });
+  P.layer((gg) => { gg.fillStyle = DE.iron; for (const y of [0.22, 0.62, 1.1]) gg.fillRect(-0.6, y, 1.2, 0.09); }, DE.iron, { lip: 0.6 });
+  P.innerShade('#2a1608', { alpha: 0.35, blurPx: 5 });
+};
+// a workbench with a vise, a saw and a hammer on the pegboard behind
+const benchDEPts = () => P2.shape.fromDrawing((g) => { D.rect(g, -1.3, 0.95, 2.6, 0.22); D.rect(g, -1.15, 0, 0.18, 1.0); D.rect(g, 0.97, 0, 0.18, 1.0); D.rect(g, -1.1, 0.4, 2.2, 0.1); D.rect(g, -1.2, 1.15, 2.4, 1.15, 0.05); }, { w: 2.8, h: 2.4, name: 'workbench' });
+const benchDEPaint = (P) => {
+  const { g } = P; woodPaint(DE.beamL, 1)(P);
+  P.layer((gg) => { gg.fillStyle = '#d9c7a4'; D.rect(gg, -1.2, 1.2, 2.4, 1.1, 0.05); }, '#d9c7a4', { lip: 0.6 });
+  P.draw(() => { g.fillStyle = P2.rgba(DE.beam, 0.35); for (let y = 1.35; y < 2.25; y += 0.2) for (let x = -1.1; x < 1.15; x += 0.2) g.fillRect(x, y, 0.04, 0.04); });
+  P.layer((gg) => { gg.fillStyle = '#b8bcc0'; D.poly(gg, [[-0.95, 1.45], [-0.15, 1.45], [-0.15, 1.75], [-0.95, 1.62]]); gg.fillStyle = DE.beam; gg.fillRect(-0.15, 1.42, 0.3, 0.36); gg.fillStyle = DE.iron; gg.fillRect(0.45, 1.4, 0.08, 0.7); gg.fillRect(0.3, 1.95, 0.38, 0.18); gg.fillStyle = DE.red; gg.fillRect(0.85, 1.6, 0.22, 0.45); }, '#b8bcc0');
+  P.layer((gg) => { gg.fillStyle = DE.iron; gg.fillRect(-1.25, 0.8, 0.3, 0.3); gg.fillRect(-1.35, 0.9, 0.12, 0.08); }, DE.iron);
+};
+// a weathered hanging arrow sign (the EINGANG board): a post, chains, a cream board with a brown frame
+const deSignPaint = (a, b) => (P) => {
+  woodPaint(DE.beam, 1)(P);
+  P.layer((g) => { g.fillStyle = '#f3ead6'; D.poly(g, [[-1.3, 2.42], [1.15, 2.42], [1.38, 2.6], [1.15, 2.78], [-1.3, 2.78]]); D.poly(g, [[1.3, 1.72], [-1.15, 1.72], [-1.38, 1.9], [-1.15, 2.08], [1.3, 2.08]]); }, '#f3ead6', { lip: 0.6 });
+  text(P, a, 0, 2.6, 0.26, DE.iron); text(P, b, 0, 1.9, 0.26, DE.iron);
+};
+const VIG_DE = {
+  // the yard: cobbles, a barrel, the workbench, a crate
+  yard(x, z) {
+    printOn(({ g, X, Z, r }) => { for (let k = 0; k < 260; k++) { const a = r() * 6.283, d = Math.sqrt(r()), px = X(x + Math.cos(a) * 3.2 * d), pz = Z(z + Math.sin(a) * 2.1 * d); g.fillStyle = r() < 0.5 ? DE.cobble : DE.cobbleD; g.beginPath(); g.ellipse(px, pz, 6 + r() * 3, 4.5 + r() * 2, r(), 0, 7); g.fill(); } });
+    put(benchDEPts(), benchDEPaint, { x: x - 0.4, z: z - 0.6, yaw: -0.1, solid: 1.0 });
+    put(barrelPts(), barrelPaint, { x: x + 2.0, z: z + 0.6, solid: 0.5 }); put(barrelPts(), barrelPaint, { x: x + 2.7, z: z - 0.5, scale: 0.85, solid: 0.4 });
+    put(...variant('crate').slice(0, 2), { x: x - 2.4, z: z + 0.8, yaw: 0.2, scale: 0.85 });
+    mark(x, z, 3.4);
+  },
+};
+
+// neon (signs, a diner, a motel pole): the letters printed in the tube colour and lit at night
+function neonText(P, str, x, y, size, color, font = `700 {S}px 'Caveat', Georgia, serif`) {
+  const draw = (g, glow) => { const m = g.getTransform(); g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.font = font.replace('{S}', Math.max(6, size * m.a)); g.textAlign = 'center'; g.textBaseline = 'middle'; if (!glow) g.fillStyle = color; g.fillText(str, m.e + x * m.a, m.f + y * m.d); g.restore(); };
+  P.draw((g) => draw(g, false)); P.glow((gc) => draw(gc, true));
+}
+// a round street tree (plane, lime): a mottled trunk, a lobed crown in two greens
+const roundTreePts = (h) => P2.roughen(P2.shape.radial(rnd, { cx: 0, cy: h * 0.64, rx: h * 0.34, ry: h * 0.34, lobes: 9, depth: 0.14, stalk: { w: h * 0.08, base: 0 } }), rnd);
+const roundTreePaint = (leaf, bark) => (P) => {
+  const { box } = P, cx = (box.x0 + box.x1) / 2; base2(P, leaf, 0.1);
+  P.layer((g) => { g.fillStyle = bark; g.fillRect(cx - box.w * 0.06, box.y0 - 1, box.w * 0.12, box.h * 0.5); g.fillStyle = P2.shade(bark, -0.25); for (let k = 0; k < 5; k++) { g.beginPath(); g.ellipse(cx + (P.r() - 0.5) * box.w * 0.08, box.y0 + box.h * (0.05 + k * 0.08), box.w * 0.03, box.h * 0.02, 0, 0, 7); g.fill(); } }, bark);
+  P.layer((g) => { for (let k = 0; k < 20; k++) { g.fillStyle = P.r() < 0.5 ? P2.shade(leaf, 0.12) : P2.shade(leaf, -0.12); P2.fillLeaf(g, box.x0 + box.w * (0.12 + P.r() * 0.76), box.y0 + box.h * (0.4 + P.r() * 0.54), box.w * 0.14, P.r() * 6.28, 0.3); } }, leaf);
+  P.innerShade(P2.shade(leaf, -0.6), { alpha: 0.3, blurPx: 8 });
+};
+const roundTree = (x, z, leaf, bark, s = 1) => { const h = between(6.5, 7.5) * s; return popup(roundTreePts(h), roundTreePaint(leaf, bark), { x, z, cross: true, sway: 0.4, solid: 0.6 }); };
+
+// ---- Austria (the recital hall): the Musikverein's salmon-pink and cream front, tall arched windows, a pediment with a
+// golden lyre, a verdigris roof; Viennese lamps, a formal parterre with topiary, a Fiaker. references/countries/austria
+const AT = { pink: '#e2a594', cream: '#f4e8d0', creamD: '#d9c8a6', green: '#6ea690', greenD: '#4d7f6a', gold: '#d6aa4c', iron: '#2b2a2c', gravel: '#ebdfc4', hedge: '#5b7d44', carriage: '#2a2628', wheel: '#a8342c' };
+const atFrontPaint = (P) => {
+  const { box, g } = P, w = box.w, h = box.h, n = 5, bay = w / n;
+  base2(P, AT.pink, 0.05);
+  P.layer((gg) => { gg.fillStyle = AT.cream; gg.fillRect(box.x0 - 1, box.y0 - 1, w + 2, h * 0.36 + 1); }, AT.cream, { lip: 0.6 });
+  P.draw(() => { g.fillStyle = P2.rgba(AT.creamD, 0.8); for (let y = box.y0 + 0.3; y < box.y0 + h * 0.36; y += 0.32) g.fillRect(box.x0, y, w, 0.035); });
+  P.layer((gg) => { gg.fillStyle = AT.cream; gg.fillRect(box.x0 - 1, box.y0 + h * 0.36, w + 2, 0.16); gg.fillRect(box.x0 - 1, box.y1 - 0.34, w + 2, 0.36); for (let k = 0; k <= n; k++) gg.fillRect(box.x0 + k * bay - 0.12, box.y0 + h * 0.38, 0.24, h * 0.56); }, AT.cream, { lip: 0.7 });
+  const ww = bay * 0.46, wy = box.y0 + h * 0.46, wh = h * 0.34;
+  P.layer((gg) => { gg.fillStyle = AT.cream; for (let k = 0; k < n; k++) D.rect(gg, box.x0 + (k + 0.5) * bay - ww / 2 - 0.1, wy - 0.1, ww + 0.2, wh + 0.2, ww / 2 + 0.1); }, AT.cream, { lip: 0.7 });
+  P.draw(() => { for (let k = 0; k < n; k++) { const x = box.x0 + (k + 0.5) * bay; g.fillStyle = C.pane; D.rect(g, x - ww / 2, wy, ww, wh, ww / 2); g.fillStyle = AT.creamD; g.fillRect(x - 0.03, wy, 0.06, wh * 0.8); g.fillRect(x - ww / 2, wy + wh * 0.42, ww, 0.05); } });
+  P.glow((gc) => { for (let k = 0; k < n; k++) D.rect(gc, box.x0 + (k + 0.5) * bay - ww / 2, wy, ww, wh, ww / 2); });
+  const aw = 0.9, ah = h * 0.25;   // the loggia: three arches, the middle one the door
+  P.layer((gg) => { gg.fillStyle = '#5a3a34'; for (const x of [-1.25, 0, 1.25]) D.rect(gg, x - aw / 2, box.y0 + h * 0.05, aw, ah, aw / 2); }, '#5a3a34', { rim: 0.6 });
+  P.draw(() => { g.fillStyle = C.pane; D.rect(g, -aw / 2 + 0.12, box.y0 + h * 0.05, aw - 0.24, ah - 0.12, aw / 2 - 0.12); g.fillStyle = AT.gold; g.fillRect(-0.03, box.y0 + h * 0.05, 0.06, ah * 0.7); });
+  P.glow((gc) => D.rect(gc, -aw / 2 + 0.12, box.y0 + h * 0.05, aw - 0.24, ah - 0.12, aw / 2 - 0.12));
+  text(P, 'piano.hall', 0, box.y1 - 0.17, 0.3, '#8a5a2a');
+  P.innerShade('#4a2e24', { alpha: 0.22, blurPx: 10 });
+};
+const atGablePaint = (P) => { const { box } = P; base2(P, AT.pink, 0.05); P.layer((gg) => { gg.fillStyle = AT.cream; gg.fillRect(box.x0 - 1, box.y0 - 1, box.w + 2, box.h * 0.3); for (const x of [box.x0 + 0.1, box.x1 - 0.34]) gg.fillRect(x, box.y0, 0.24, box.h * 0.62); }, AT.cream, { lip: 0.6 }); P.innerShade('#4a2e24', { alpha: 0.25, blurPx: 10 }); };
+const atRoofPaint = (P) => { const { box, g } = P; base2(P, AT.green, 0.08); P.draw(() => { g.fillStyle = P2.rgba(AT.greenD, 0.7); for (let x = box.x0; x < box.x1; x += 0.5) g.fillRect(x, box.y0, 0.05, box.h); }); P.marks('dab', { color: '#9ccab6', alpha: 0.45, size: 0.06, density: 0.4 }); P.innerShade(P2.shade(AT.green, -0.6), { alpha: 0.3, blurPx: 10 }); };
+// the pediment over the front: a triangle with a cream cornice, a gold lyre, two little statues on the corners
+const pedimentPts = (w) => P2.shape.fromDrawing((g) => { D.poly(g, [[-w / 2, 0], [w / 2, 0], [0, 1.5]]); D.rect(g, -w / 2 - 0.1, 0, w + 0.2, 0.22); for (const s of [-1, 1]) { D.rect(g, s * (w / 2 - 0.1) - 0.12, 0.1, 0.24, 0.55); D.ell(g, s * (w / 2 - 0.1), 0.75, 0.13, 0.13); } D.ell(g, 0, 1.55, 0.12, 0.12); }, { w: w + 0.5, h: 1.8, name: 'pediment' });
+const pedimentPaint = (w) => (P) => {
+  const { g } = P; P.fill(AT.cream);
+  P.layer((gg) => { gg.fillStyle = AT.pink; gg.beginPath(); gg.moveTo(-w / 2 + 0.35, 0.2); gg.lineTo(w / 2 - 0.35, 0.2); gg.lineTo(0, 1.28); gg.closePath(); gg.fill(); }, AT.pink, { lip: 0.6 });
+  P.layer((gg) => { gg.fillStyle = AT.gold; gg.beginPath(); gg.moveTo(-0.32, 0.92); gg.quadraticCurveTo(-0.38, 0.32, 0, 0.32); gg.quadraticCurveTo(0.38, 0.32, 0.32, 0.92); gg.lineTo(0.22, 0.92); gg.quadraticCurveTo(0.26, 0.44, 0, 0.44); gg.quadraticCurveTo(-0.26, 0.44, -0.22, 0.92); gg.closePath(); gg.fill(); gg.fillRect(-0.36, 0.88, 0.72, 0.07); }, AT.gold, { rim: 0.7 });
+  P.draw(() => { g.fillStyle = AT.gold; for (const x of [-0.1, 0, 0.1]) g.fillRect(x - 0.012, 0.42, 0.024, 0.48); });
+};
+// a Viennese street lamp: a black iron post, a scrolled double arm, two glass lanterns
+const viennaLampPts = () => P2.shape.fromDrawing((g) => { D.rect(g, -0.1, 0, 0.2, 3.3); D.rect(g, -0.3, 0, 0.6, 0.35, 0.05); D.rect(g, -0.9, 3.0, 1.8, 0.12); for (const s of [-1, 1]) { D.rect(g, s * 0.8 - 0.2, 2.45, 0.4, 0.55, 0.05); D.poly(g, [[s * 0.8 - 0.26, 3.0], [s * 0.8 + 0.26, 3.0], [s * 0.8, 3.25]]); } D.ell(g, 0, 3.35, 0.1, 0.12); }, { w: 2.2, h: 3.5, name: 'vienna lamp' });
+const viennaLampPaint = (P) => {
+  const { g } = P; base2(P, AT.iron, 0.1);
+  P.draw(() => { for (const s of [-1, 1]) { g.fillStyle = C.pane; g.fillRect(s * 0.8 - 0.14, 2.52, 0.28, 0.42); g.fillStyle = '#fff2c8'; g.fillRect(s * 0.8 - 0.05, 2.62, 0.1, 0.2); } g.strokeStyle = P2.shade(AT.iron, 0.4); g.lineWidth = 0.04; g.beginPath(); g.arc(-0.35, 2.85, 0.14, 0, 5); g.stroke(); g.beginPath(); g.arc(0.35, 2.85, 0.14, 3, 8); g.stroke(); });
+  P.glow((gc) => { for (const s of [-1, 1]) gc.fillRect(s * 0.8 - 0.14, 2.52, 0.28, 0.42); });
+  P.layer((gg) => { gg.fillStyle = AT.gold; gg.beginPath(); gg.arc(0, 3.35, 0.09, 0, 7); gg.fill(); }, AT.gold);
+};
+// clipped topiary: a box cone in a white planter
+const topiaryPts = () => P2.shape.fromDrawing((g) => { D.poly(g, [[-0.45, 0], [0.45, 0], [0.55, 0.6], [-0.55, 0.6]]); D.poly(g, [[-0.6, 0.55], [0.6, 0.55], [0, 2.6]]); }, { w: 1.4, h: 2.7, name: 'topiary' });
+const topiaryPaint = (P) => {
+  const { g } = P; P.fill(AT.hedge);
+  P.layer((gg) => { gg.fillStyle = '#f4efe4'; D.poly(gg, [[-0.45, 0], [0.45, 0], [0.55, 0.6], [-0.55, 0.6]]); }, '#f4efe4', { rim: 0.6 });
+  P.layer((gg) => { for (let k = 0; k < 4; k++) { gg.fillStyle = P2.shade(AT.hedge, k % 2 ? 0.15 : -0.05); gg.beginPath(); gg.moveTo(-0.5 + k * 0.12, 0.7 + k * 0.45); gg.lineTo(0.5 - k * 0.12, 0.7 + k * 0.45); gg.lineTo(0, 1.0 + k * 0.45); gg.closePath(); gg.fill(); } }, AT.hedge);
+  P.draw(() => { g.fillStyle = AT.gold; g.fillRect(-0.5, 0.42, 1.0, 0.05); });
+};
+// a Fiaker: the black carriage with red wheels and a gold trim (no horse: it is waiting)
+const fiakerPts = () => P2.shape.fromDrawing((g) => { D.rect(g, -1.1, 0.55, 2.2, 1.0, 0.15); D.poly(g, [[-0.9, 1.5], [0.6, 1.5], [0.6, 2.3], [-0.6, 2.3], [-0.95, 1.9]]); D.ell(g, -0.75, 0.45, 0.45, 0.45); D.ell(g, 0.85, 0.38, 0.38, 0.38); D.rect(g, 1.0, 0.9, 0.9, 0.08); }, { w: 4.0, h: 2.4, name: 'fiaker' });
+const fiakerPaint = (P) => {
+  const { g } = P; base2(P, AT.carriage, 0.1);
+  P.layer((gg) => { gg.fillStyle = AT.wheel; for (const [x, r] of [[-0.75, 0.45], [0.85, 0.38]]) { gg.beginPath(); gg.arc(x, r, r, 0, 7); gg.arc(x, r, r * 0.75, 0, 7, true); gg.fill(); } }, AT.wheel, { rim: 0.6 });
+  P.draw(() => { g.strokeStyle = AT.wheel; g.lineWidth = 0.05; for (const [x, r] of [[-0.75, 0.45], [0.85, 0.38]]) for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI; g.beginPath(); g.moveTo(x - Math.cos(a) * r * 0.75, r - Math.sin(a) * r * 0.75); g.lineTo(x + Math.cos(a) * r * 0.75, r + Math.sin(a) * r * 0.75); g.stroke(); } g.fillStyle = AT.gold; g.fillRect(-1.05, 1.35, 2.1, 0.05); g.fillStyle = C.pane; g.fillRect(-0.45, 1.65, 0.6, 0.5); });
+  P.glow((gc) => gc.fillRect(-0.45, 1.65, 0.6, 0.5));
+};
+const VIG_AT = {
+  // a parterre: raked gravel, clipped box scrolls printed in it, topiary cones at the corners
+  parterre(x, z) {
+    printOn(({ g, X, Z }) => {
+      g.fillStyle = AT.gravel; g.beginPath(); g.roundRect(X(x - 3.6), Z(z - 2.3), 7.2 * PPU, 4.6 * PPU, 0.4 * PPU); g.fill();
+      g.strokeStyle = AT.hedge; g.lineWidth = 0.35 * PPU; g.lineCap = 'round';
+      for (const s of [-1, 1]) { g.beginPath(); g.ellipse(X(x + s * 1.7), Z(z), 1.2 * PPU, 1.5 * PPU, 0, 0, 7); g.stroke(); g.beginPath(); g.arc(X(x + s * 1.7), Z(z), 0.35 * PPU, 0, 7); g.stroke(); }
+      g.fillStyle = '#d8697a'; for (const s of [-1, 1]) for (let k = 0; k < 10; k++) { const a = k / 10 * 6.283; g.beginPath(); g.arc(X(x + s * 1.7 + Math.cos(a) * 0.8), Z(z + Math.sin(a) * 1.0), 0.16 * PPU, 0, 7); g.fill(); }
+    });
+    for (const [dx, dz] of [[-3.1, -1.8], [3.1, -1.8], [-3.1, 1.8], [3.1, 1.8]]) put(topiaryPts(), topiaryPaint, { x: x + dx, z: z + dz, scale: 0.9, solid: 0.4 });
+    mark(x, z, 4);
+  },
+};
+
+// ---- USA (the radio shack): a streamline roadside station (white stucco, red and teal bands, a rounded window strip,
+// glass blocks), a neon ON AIR billboard on the roof, a motel pole sign, saguaros, a gas pump. references/countries/usa
+const US = { stucco: '#f2ece0', red: '#d8443c', teal: '#3fa7a4', tealD: '#2c7d7a', chrome: '#c9ced3', sand: '#ead2a2', sandD: '#d8b67e', cactus: '#5f8f4a', cactusL: '#82b062', road: '#4a4644', yellow: '#f2c14a', neonR: '#ff5a6e', neonB: '#5fd0ff', board: '#23383a' };
+const usFrontPaint = (P) => {
+  const { box, g } = P, w = box.w, h = box.h;
+  base2(P, US.stucco, 0.04);
+  P.layer((gg) => { gg.fillStyle = US.red; gg.fillRect(box.x0 - 1, box.y1 - h * 0.2, w + 2, h * 0.13); }, US.red, { lip: 0.7 });
+  P.layer((gg) => { gg.fillStyle = US.teal; gg.fillRect(box.x0 - 1, box.y1 - h * 0.27, w + 2, 0.12); gg.fillRect(box.x0 - 1, box.y0 + h * 0.08, w + 2, 0.12); }, US.teal, { lip: 0.6 });
+  P.draw(() => { g.fillStyle = US.chrome; g.fillRect(box.x0, box.y1 - h * 0.07, w, 0.06); });
+  const wx = -w * 0.1, ww = w * 0.42, wy = box.y0 + h * 0.3, wh = h * 0.3;   // the rounded window strip with blinds
+  P.layer((gg) => { gg.fillStyle = US.chrome; D.rect(gg, wx - ww / 2 - 0.1, wy - 0.1, ww + 0.2, wh + 0.2, wh / 2 + 0.1); }, US.chrome, { lip: 0.7 });
+  P.draw(() => { g.fillStyle = C.pane; D.rect(g, wx - ww / 2, wy, ww, wh, wh / 2); g.fillStyle = P2.rgba('#c98a3a', 0.5); for (let y = wy + 0.12; y < wy + wh; y += 0.14) g.fillRect(wx - ww / 2 + 0.2, y, ww - 0.4, 0.04); });
+  P.glow((gc) => D.rect(gc, wx - ww / 2, wy, ww, wh, wh / 2));
+  const gx = w * 0.3, gs = 0.26;   // glass blocks
+  P.draw(() => { for (let i = 0; i < 3; i++) for (let j = 0; j < 5; j++) { g.fillStyle = (i + j) % 2 ? '#ffd27a' : '#ffc45a'; g.fillRect(gx - 0.4 + i * gs, wy - 0.25 + j * gs, gs - 0.04, gs - 0.04); } });
+  P.glow((gc) => gc.fillRect(gx - 0.4, wy - 0.25, 3 * gs, 5 * gs));
+  const dx = -w * 0.36;   // the door with a porthole
+  P.layer((gg) => { gg.fillStyle = US.red; D.rect(gg, dx - 0.45, box.y0 + h * 0.08, 0.9, h * 0.5, 0.06); }, US.red, { rim: 0.6 });
+  P.draw(() => { g.fillStyle = C.pane; g.beginPath(); g.arc(dx, box.y0 + h * 0.44, 0.2, 0, 7); g.fill(); g.fillStyle = US.chrome; g.fillRect(dx + 0.22, box.y0 + h * 0.28, 0.12, 0.05); });
+  P.glow((gc) => { gc.beginPath(); gc.arc(dx, box.y0 + h * 0.44, 0.2, 0, 7); gc.fill(); });
+  P.innerShade('#3a2a24', { alpha: 0.2, blurPx: 10 });
+};
+const usGablePaint = (P) => { const { box } = P; base2(P, US.stucco, 0.04); P.layer((gg) => { gg.fillStyle = US.teal; gg.fillRect(box.x0 - 1, box.y0 + box.h * 0.08, box.w + 2, 0.12); }, US.teal); P.innerShade('#3a2a24', { alpha: 0.22, blurPx: 10 }); };
+const usRoofPaint = (P) => { base2(P, '#8d8780', 0.06); P.marks('dot', { color: '#5c5650', alpha: 0.45, size: 0.05, density: 0.5 }); P.innerShade('#2a2420', { alpha: 0.3, blurPx: 10 }); };
+// the rooftop billboard: a dark board with a neon border, ON AIR in red neon, a little antenna
+const billboardPts = () => P2.shape.fromDrawing((g) => { D.rect(g, -2.2, 0.5, 4.4, 1.8, 0.4); D.rect(g, -1.5, 0, 0.14, 0.6); D.rect(g, 1.36, 0, 0.14, 0.6); D.rect(g, 1.6, 2.2, 0.06, 1.1); D.ell(g, 1.63, 3.35, 0.1, 0.1); }, { w: 4.8, h: 3.5, name: 'billboard' });
+const billboardPaint = (P) => {
+  const { g } = P; base2(P, US.board, 0.1);
+  P.draw(() => { g.strokeStyle = US.neonB; g.lineWidth = 0.07; D.rect(g, -2.0, 0.68, 4.0, 1.44, 0.3); g.stroke(); });
+  P.glow((gc) => { gc.strokeStyle = gc.fillStyle; gc.lineWidth = 0.1; gc.beginPath(); gc.roundRect(-2.0, 0.68, 4.0, 1.44, 0.3); gc.stroke(); });
+  neonText(P, 'On Air', 0, 1.4, 1.0, US.neonR);
+  P.layer((gg) => { gg.fillStyle = US.neonR; gg.beginPath(); gg.arc(1.63, 3.35, 0.1, 0, 7); gg.fill(); }, US.neonR);
+};
+// the motel pole sign: a tall red board reading RADIO, a teal script panel, a yellow arrow with bulbs
+const poleSignPts = () => P2.shape.fromDrawing((g) => { D.rect(g, -0.12, 0, 0.24, 3.0); D.rect(g, 0.0, 2.6, 0.9, 3.6, 0.1); D.rect(g, -1.9, 3.4, 2.1, 1.2, 0.5); D.poly(g, [[-1.4, 2.4], [0.0, 2.4], [0.0, 3.05], [-1.4, 3.05], [-1.75, 2.72]]); }, { w: 4.2, h: 6.4, name: 'pole sign' });
+const poleSignPaint = (P) => {
+  const { g } = P; base2(P, US.yellow, 0.1);
+  P.layer((gg) => { gg.fillStyle = US.red; D.rect(gg, 0.0, 2.6, 0.9, 3.6, 0.1); }, US.red, { rim: 0.6 });
+  P.layer((gg) => { gg.fillStyle = US.tealD; D.rect(gg, -1.9, 3.4, 2.1, 1.2, 0.5); }, US.tealD, { rim: 0.6 });
+  'RADIO'.split('').forEach((ch, i) => neonText(P, ch, 0.45, 5.75 - i * 0.66, 0.62, '#fff4e0', `800 {S}px 'Patrick Hand', Georgia, sans-serif`));
+  neonText(P, 'podcast', -0.85, 4.0, 0.6, US.neonB);
+  neonText(P, 'ON AIR', -0.75, 2.72, 0.36, '#5a2a10', `800 {S}px 'Patrick Hand', Georgia, sans-serif`);
+  P.draw(() => { g.fillStyle = '#fff1b8'; for (let k = 0; k < 6; k++) { g.beginPath(); g.arc(-1.3 + k * 0.24, 2.48, 0.05, 0, 7); g.fill(); g.beginPath(); g.arc(-1.3 + k * 0.24, 2.97, 0.05, 0, 7); g.fill(); } });
+  P.glow((gc) => { for (let k = 0; k < 6; k++) { gc.beginPath(); gc.arc(-1.3 + k * 0.24, 2.48, 0.05, 0, 7); gc.fill(); gc.beginPath(); gc.arc(-1.3 + k * 0.24, 2.97, 0.05, 0, 7); gc.fill(); } });
+};
+// a saguaro: a ribbed trunk with two arms (crossed)
+const saguaroPts = (h) => P2.shape.fromDrawing((g) => { D.rect(g, -0.32, 0, 0.64, h, 0.32); D.rect(g, -1.1, h * 0.42, 0.5, h * 0.36, 0.25); D.rect(g, -1.1, h * 0.38, 0.95, 0.42, 0.2); D.rect(g, 0.62, h * 0.52, 0.46, h * 0.28, 0.23); D.rect(g, 0.15, h * 0.5, 0.95, 0.4, 0.2); }, { w: 2.6, h: h + 0.1, name: 'saguaro' });
+const saguaroPaint = (P) => { const { box, g } = P; base2(P, US.cactus, 0.12); P.draw(() => { g.fillStyle = P2.rgba(US.cactusL, 0.8); for (let x = box.x0; x < box.x1; x += 0.2) g.fillRect(x, box.y0, 0.05, box.h); }); P.marks('dot', { color: '#f4ecd0', alpha: 0.6, size: 0.03, density: 0.5 }); P.layer((gg) => { gg.fillStyle = '#f08aa8'; gg.beginPath(); gg.arc(0, box.y1 - 0.15, 0.14, 0, 7); gg.fill(); }, '#f08aa8'); P.innerShade('#1e3418', { alpha: 0.3, blurPx: 6 }); };
+const saguaro = (x, z, s = 1) => { const h = between(4.2, 5.2) * s; return popup(saguaroPts(h), saguaroPaint, { x, z, cross: true, sway: 0.1, solid: 0.5 }); };
+// a retro gas pump: red body, a white face with a dial, a round globe on top, a hose
+const pumpPts = () => P2.shape.fromDrawing((g) => { D.rect(g, -0.5, 0, 1.0, 2.0, 0.12); D.ell(g, 0, 2.3, 0.36, 0.36); D.rect(g, 0.45, 0.6, 0.35, 0.12); D.rect(g, 0.7, 0.4, 0.12, 0.3); }, { w: 1.8, h: 2.7, name: 'gas pump' });
+const pumpPaint = (P) => { const { g } = P; base2(P, US.red, 0.1); P.layer((gg) => { gg.fillStyle = '#f6f0e2'; D.rect(gg, -0.36, 1.0, 0.72, 0.75, 0.08); gg.beginPath(); gg.arc(0, 2.3, 0.3, 0, 7); gg.fill(); }, '#f6f0e2', { rim: 0.6 }); P.draw(() => { g.strokeStyle = US.road; g.lineWidth = 0.04; g.beginPath(); g.arc(0, 1.38, 0.24, 3.4, 6.0); g.stroke(); g.fillStyle = US.red; g.font = `800 0.22px sans-serif`; }); text(P, 'GAS', 0, 2.3, 0.3, US.red); P.glow((gc) => { gc.beginPath(); gc.arc(0, 2.3, 0.3, 0, 7); gc.fill(); }); P.innerShade('#3a1010', { alpha: 0.3, blurPx: 5 }); };
+const desertRock = (x, z, s = 1) => put(...variant('rock').slice(0, 2), { x, z, scale: s });
+
+// ---- France (the yap board): a Morris column covered in posters is the board; a café with a striped awning and a
+// crown of flowers, a bistro table, a Guimard metro entrance, plane trees. references/countries/france
+const FR = { green: '#2f5a46', greenL: '#4f7d64', cream: '#efe6d2', stone: '#e8dfca', red: '#c9423a', awnG: '#5e8a5a', awnR: '#b8424a', gold: '#d4a84a', plane: '#7e9a58', bark: '#cfc6a8', pink: '#e98aa6', paving: '#d9d2c2' };
+const morrisPts = () => P2.shape.fromDrawing((g) => { D.rect(g, -0.95, 0, 1.9, 0.5, 0.05); D.rect(g, -0.75, 0.45, 1.5, 4.2); D.rect(g, -0.92, 4.6, 1.84, 0.42, 0.05); D.ell(g, 0, 5.0, 0.82, 0.75); D.rect(g, -0.08, 5.6, 0.16, 0.5); D.ell(g, 0, 6.15, 0.14, 0.14); }, { w: 2.2, h: 6.4, name: 'morris column' });
+const morrisPaint = (P) => {
+  const { g } = P; base2(P, FR.green, 0.1);
+  P.layer((gg) => { gg.fillStyle = FR.greenL; for (let k = 0; k < 4; k++) { gg.beginPath(); gg.ellipse(0, 5.05 + k * 0.14, 0.78 - k * 0.17, 0.12, 0, Math.PI, 0); gg.fill(); } }, FR.greenL);   // the dome's scales
+  const posters = [['yap!', '#f2c14a'], ['hello', '#e98aa6'], ['notes', '#9fc6e0'], ['jazz', '#c9423a'], ['café', '#efe6d2'], ['post', '#b9a3dc'], ['ciao', '#a8c88a'], ['lol', '#f4a65a']];
+  let i = 0;
+  for (let y = 0.6; y < 4.4; y += 1.0) for (const [x, wq] of [[-0.72, 0.78], [0.08, 0.64]]) {
+    const [word, col] = posters[i++ % posters.length], hq = 0.85 + ((i * 37) % 10) / 60;
+    P.layer((gg) => { gg.fillStyle = col; gg.fillRect(x, y, wq, hq); }, col, { lip: 0.6 });
+    text(P, word, x + wq / 2, y + hq * 0.55, 0.26, col === '#c9423a' ? '#fff4e0' : '#3b2a24');
+  }
+  P.layer((gg) => { gg.fillStyle = FR.green; gg.fillRect(-0.92, 4.6, 1.84, 0.42); }, FR.green, { lip: 0.8 });
+  text(P, 'YAP BOARD', 0, 4.81, 0.22, FR.gold);
+  P.draw((gg) => { const gr = gg.createLinearGradient(-0.95, 0, 0.95, 0); gr.addColorStop(0, 'rgba(10,20,14,0.45)'); gr.addColorStop(0.3, 'rgba(10,20,14,0)'); gr.addColorStop(0.62, 'rgba(255,255,240,0.12)'); gr.addColorStop(1, 'rgba(10,20,14,0.5)'); gg.fillStyle = gr; gg.fillRect(-1.0, 0, 2.0, 6.3); });   // round: dark at both edges, a soft highlight
+  P.layer((gg) => { gg.fillStyle = FR.gold; gg.beginPath(); gg.arc(0, 6.15, 0.12, 0, 7); gg.fill(); }, FR.gold);
+  P.innerShade('#0e1e16', { alpha: 0.3, blurPx: 6 });
+};
+// a café front: cream stone, a dark green shopfront, a striped awning, a crown of flowers on top
+const cafePts = () => P2.shape.fromDrawing((g) => { D.rect(g, -2.2, 0, 4.4, 4.0); D.poly(g, [[-2.5, 2.5], [2.5, 2.5], [2.3, 3.15], [-2.3, 3.15]]); for (let k = 0; k < 9; k++) D.ell(g, -2.0 + k * 0.5, 4.0 + (k % 2) * 0.15, 0.34, 0.3); }, { w: 5.2, h: 4.6, name: 'café' });
+const cafePaint = (P) => {
+  const { g } = P; base2(P, FR.stone, 0.05);
+  P.layer((gg) => { gg.fillStyle = FR.green; gg.fillRect(-2.2, 0, 4.4, 2.5); }, FR.green, { lip: 0.6 });
+  P.draw(() => { g.fillStyle = C.pane; for (const x of [-1.85, 0.75]) g.fillRect(x, 0.35, 1.1, 1.55); g.fillStyle = FR.green; for (const x of [-1.3, 1.3]) g.fillRect(x - 0.03, 0.35, 0.06, 1.55); g.fillStyle = '#6a4a3a'; g.fillRect(-0.4, 0, 0.8, 1.9); g.fillStyle = C.pane; g.fillRect(-0.3, 1.0, 0.6, 0.7); });
+  P.glow((gc) => { for (const x of [-1.85, 0.75]) gc.fillRect(x, 0.35, 1.1, 1.55); gc.fillRect(-0.3, 1.0, 0.6, 0.7); });
+  P.layer((gg) => { for (let k = 0; k < 10; k++) { gg.fillStyle = k % 2 ? FR.awnR : FR.awnG; gg.beginPath(); gg.moveTo(-2.5 + k * 0.5, 2.5); gg.lineTo(-2.0 + k * 0.5, 2.5); gg.lineTo(-2.04 + k * 0.46, 3.15); gg.lineTo(-2.3 + k * 0.46, 3.15); gg.closePath(); gg.fill(); } }, FR.awnR, { lip: 0.7 });
+  P.layer((gg) => { gg.fillStyle = FR.green; gg.fillRect(-1.0, 3.25, 2.0, 0.5); }, FR.green, { rim: 0.7 });
+  text(P, 'café', 0, 3.5, 0.42, FR.gold);
+  P.draw(() => { for (const x of [-1.6, 1.6]) { g.fillStyle = '#f8f4ea'; g.fillRect(x - 0.35, 3.3, 0.7, 0.55); g.fillStyle = '#2a2a2a'; g.fillRect(x - 0.35, 3.55, 0.7, 0.04); } });
+  P.layer((gg) => { for (let k = 0; k < 16; k++) { gg.fillStyle = [FR.pink, FR.red, '#f4c6d4', '#8fae5a'][k % 4]; gg.beginPath(); gg.arc(-2.0 + (k % 9) * 0.5 + (k > 8 ? 0.25 : 0), 4.0 + (k % 2) * 0.15 + (k > 8 ? 0.15 : 0), 0.2, 0, 7); gg.fill(); } }, FR.pink);
+  P.innerShade('#2a2420', { alpha: 0.22, blurPx: 8 });
+};
+// a bistro set: a round marble table and two rattan chairs
+const bistroPts = () => P2.shape.fromDrawing((g) => { D.rect(g, -1.45, 0, 2.9, 0.07); D.rect(g, -0.45, 0.85, 0.9, 0.1); D.rect(g, -0.05, 0, 0.1, 0.9); D.rect(g, -0.3, 0, 0.6, 0.06); for (const s of [-1, 1]) { D.rect(g, s * 1.05 - 0.3, 0.55, 0.6, 0.1); D.rect(g, s * 1.05 + s * 0.22 - 0.04, 0.55, 0.08, 0.85); D.rect(g, s * 1.05 - 0.26, 0, 0.06, 0.6); D.rect(g, s * 1.05 + 0.2, 0, 0.06, 0.6); D.rect(g, s * 1.05 + s * 0.22 - 0.25, 1.1, 0.5, 0.3, 0.1); } }, { w: 3.5, h: 1.5, name: 'bistro' });
+const bistroPaint = (P) => { const { g } = P; base2(P, '#c9a46a', 0.1); P.draw(() => { g.fillStyle = '#f4f2ec'; g.fillRect(-0.45, 0.85, 0.9, 0.1); g.fillStyle = FR.awnG; for (const s of [-1, 1]) g.fillRect(s * 1.05 + s * 0.22 - 0.22, 1.15, 0.44, 0.2); }); P.marks('hatch', { color: '#8a6a3a', alpha: 0.4, size: 0.04 }); };
+// a Guimard metro entrance: two green stems curling over, red globe lamps, the METRO plate between
+const metroPts = () => P2.shape.fromDrawing((g) => { for (const s of [-1, 1]) { D.rect(g, s * 1.6 - 0.1, 0, 0.2, 3.3); D.ell(g, s * 1.45, 3.55, 0.26, 0.32); } D.rect(g, -1.6, 2.55, 3.2, 0.16); D.rect(g, -0.85, 2.65, 1.7, 0.55, 0.25); D.rect(g, -1.6, 0, 3.2, 0.7); }, { w: 3.8, h: 4.0, name: 'metro' });
+const metroPaint = (P) => {
+  const { g } = P; base2(P, FR.greenL, 0.1);
+  P.draw(() => { g.strokeStyle = FR.green; g.lineWidth = 0.05; for (let x = -1.45; x < 1.5; x += 0.3) { g.beginPath(); g.moveTo(x, 0.05); g.quadraticCurveTo(x + 0.15, 0.4, x, 0.65); g.stroke(); } });
+  P.layer((gg) => { gg.fillStyle = '#efe3a8'; D.rect(gg, -0.78, 2.7, 1.56, 0.45, 0.2); }, '#efe3a8', { rim: 0.6 });
+  text(P, 'MÉTRO', 0, 2.93, 0.3, FR.green);
+  P.layer((gg) => { gg.fillStyle = FR.red; for (const s of [-1, 1]) { gg.beginPath(); gg.ellipse(s * 1.45, 3.55, 0.24, 0.3, 0, 0, 7); gg.fill(); } }, FR.red, { rim: 0.6 });
+  P.glow((gc) => { for (const s of [-1, 1]) { gc.beginPath(); gc.ellipse(s * 1.45, 3.6, 0.12, 0.16, 0, 0, 7); gc.fill(); } });
+};
+
+// ---- Morocco (the picks stall): a souk stall under a striped canopy, brass lanterns, rugs and pottery; a Majorelle-blue
+// wall with a yellow grille, palms, zellige tiles. references/countries/morocco
+const MA = { terra: '#c96f4a', terraL: '#e09a72', blue: '#2e4fb2', yellow: '#f2c230', teal: '#2f8f86', brass: '#c9993f', rug1: '#b8433a', rug2: '#e0a73a', rug3: '#3c6f8a', palm: '#5f8f3e', trunk: '#9a7148', zel1: '#2f8f86', zel2: '#f4ead2', zel3: '#c9423a' };
+const soukPts = () => P2.shape.fromDrawing((g) => { D.rect(g, -2.5, 0, 5.0, 3.6); for (let k = 0; k < 6; k++) D.rect(g, -2.5 + k * 0.92, 3.5, 0.55, 0.45); D.poly(g, [[-2.9, 2.75], [2.9, 2.75], [2.6, 3.35], [-2.6, 3.35]]); }, { w: 6.0, h: 4.1, name: 'souk stall' });
+const soukPaint = (P) => {
+  const { g } = P; base2(P, MA.terra, 0.08);
+  P.layer((gg) => { gg.fillStyle = '#4a2a1e'; gg.beginPath(); gg.moveTo(-1.2, 0); gg.lineTo(-1.2, 1.5); gg.arc(0, 1.6, 1.25, Math.PI * 1.03, -Math.PI * 0.03); gg.lineTo(1.2, 0); gg.closePath(); gg.fill(); }, '#4a2a1e', { rim: 0.7 });   // the horseshoe arch
+  P.draw(() => { g.fillStyle = C.pane; g.globalAlpha = 0.35; g.beginPath(); g.arc(0, 1.5, 0.9, Math.PI, 0); g.fill(); g.globalAlpha = 1; for (const [x, y, c] of [[-0.7, 0.3, MA.yellow], [-0.25, 0.25, MA.teal], [0.25, 0.3, MA.rug1], [0.7, 0.25, MA.yellow], [-0.45, 0.75, MA.terraL], [0.45, 0.75, MA.teal]]) { g.fillStyle = c; g.beginPath(); g.ellipse(x, y + 0.15, 0.2, 0.2, 0, 0, 7); g.fill(); g.fillRect(x - 0.1, y + 0.25, 0.2, 0.18); } });
+  for (const [x, c1, c2] of [[-2.05, MA.rug1, MA.rug2], [2.05, MA.rug3, MA.rug2]]) {   // rugs hung either side
+    P.layer((gg) => { gg.fillStyle = c1; gg.fillRect(x - 0.38, 0.4, 0.76, 2.1); }, c1, { lip: 0.6 });
+    P.draw(() => { g.fillStyle = c2; for (let k = 0; k < 4; k++) { g.beginPath(); g.moveTo(x, 0.6 + k * 0.5); g.lineTo(x + 0.25, 0.8 + k * 0.5); g.lineTo(x, 1.0 + k * 0.5); g.lineTo(x - 0.25, 0.8 + k * 0.5); g.closePath(); g.fill(); } g.fillStyle = '#f4ead2'; g.fillRect(x - 0.38, 0.4, 0.76, 0.06); g.fillRect(x - 0.38, 2.44, 0.76, 0.06); });
+  }
+  P.layer((gg) => { for (let k = 0; k < 12; k++) { gg.fillStyle = k % 2 ? '#f4ead2' : MA.rug1; gg.beginPath(); gg.moveTo(-2.9 + k * 0.483, 2.75); gg.lineTo(-2.9 + (k + 1) * 0.483, 2.75); gg.lineTo(-2.6 + (k + 1) * 0.433, 3.35); gg.lineTo(-2.6 + k * 0.433, 3.35); gg.closePath(); gg.fill(); } }, MA.rug1, { lip: 0.7 });
+  P.layer((gg) => { gg.fillStyle = '#6a4a30'; D.rect(gg, -0.75, 3.38, 1.5, 0.42, 0.06); }, '#6a4a30', { rim: 0.6 });
+  text(P, 'picks', 0, 3.59, 0.34, MA.yellow);
+  P.layer((gg) => { gg.fillStyle = MA.brass; for (const x of [-1.15, 1.15]) { gg.fillRect(x - 0.02, 2.2, 0.04, 0.55); gg.beginPath(); gg.moveTo(x - 0.2, 2.2); gg.lineTo(x + 0.2, 2.2); gg.lineTo(x + 0.14, 1.75); gg.lineTo(x, 1.6); gg.lineTo(x - 0.14, 1.75); gg.closePath(); gg.fill(); } }, MA.brass, { rim: 0.6 });
+  P.draw(() => { g.fillStyle = '#ffd87a'; for (const x of [-1.15, 1.15]) for (let k = 0; k < 3; k++) { g.beginPath(); g.arc(x - 0.08 + k * 0.08, 1.95, 0.03, 0, 7); g.fill(); } });
+  P.glow((gc) => { for (const x of [-1.15, 1.15]) { gc.beginPath(); gc.arc(x, 1.95, 0.12, 0, 7); gc.fill(); } });
+  P.innerShade('#3a1a10', { alpha: 0.25, blurPx: 8 });
+};
+// the Majorelle wall: cobalt-blue plaster, a yellow window with a carved grille, a terracotta cornice
+const majorellePts = () => P2.shape.fromDrawing((g) => { D.rect(g, -2.2, 0, 4.4, 3.2); for (let k = 0; k < 5; k++) D.rect(g, -2.2 + k * 1.0, 3.1, 0.6, 0.35); }, { w: 5.0, h: 3.5, name: 'majorelle wall' });
+const majorellePaint = (P) => {
+  const { g } = P; base2(P, MA.blue, 0.08);
+  P.layer((gg) => { gg.fillStyle = MA.yellow; gg.fillRect(-0.85, 1.2, 1.7, 1.5); }, MA.yellow, { lip: 0.7 });
+  P.draw(() => { g.fillStyle = '#7a5a20'; g.fillRect(-0.65, 1.35, 1.3, 1.2); g.strokeStyle = MA.yellow; g.lineWidth = 0.06; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) { const cx = -0.43 + i * 0.43, cy = 1.55 + j * 0.4; g.beginPath(); g.moveTo(cx, cy - 0.17); g.lineTo(cx + 0.17, cy); g.lineTo(cx, cy + 0.17); g.lineTo(cx - 0.17, cy); g.closePath(); g.stroke(); } });
+  P.layer((gg) => { gg.fillStyle = MA.terra; gg.fillRect(-2.3, 2.95, 4.6, 0.2); for (let k = 0; k < 5; k++) gg.fillRect(-2.2 + k * 1.0, 3.1, 0.6, 0.35); }, MA.terra, { lip: 0.7 });
+  P.layer((gg) => { gg.fillStyle = MA.zel1; gg.fillRect(-2.3, -0.1, 4.6, 0.5); }, MA.zel1);
+  P.draw(() => { for (let k = 0; k < 14; k++) { g.fillStyle = k % 2 ? MA.zel2 : MA.zel3; g.fillRect(-2.2 + k * 0.32, 0.08, 0.16, 0.16); } });
+  P.innerShade('#0a1238', { alpha: 0.3, blurPx: 8 });
+};
+// a glazed pot with an agave in it (yellow or orange)
+const agavePotPts = () => P2.shape.fromDrawing((g) => { D.ell(g, 0, 0.55, 0.45, 0.55); D.rect(g, -0.3, 0.9, 0.6, 0.25); for (let k = 0; k < 7; k++) { const a = -1.2 + k * 0.4; D.poly(g, [[-0.08, 1.1], [0.08, 1.1], [Math.sin(a) * 1.0, 1.1 + Math.cos(a) * 1.1]]); } }, { w: 2.2, h: 2.3, name: 'agave pot' });
+const agavePotPaint = (col) => (P) => { P.fill('#6f9a6a'); P.layer((g) => { g.fillStyle = col; g.beginPath(); g.ellipse(0, 0.55, 0.45, 0.55, 0, 0, 7); g.fill(); g.fillRect(-0.3, 0.9, 0.6, 0.25); }, col, { rim: 0.7 }); P.marks('hatch', { color: '#9cc29a', alpha: 0.4, size: 0.04, region: { x0: -1, x1: 1, y0: 1.15, y1: 2.2 } }); };
+// a date palm: a ringed trunk, a crown of arching fronds (crossed)
+const palmPts = (h) => P2.shape.fromDrawing((g) => { D.poly(g, [[-0.22, 0], [0.22, 0], [0.12, h * 0.8], [-0.12, h * 0.8]]); D.ell(g, 0, h * 0.82, 0.7, 0.4); for (let k = 0; k < 8; k++) { const a = -1.5 + k * (3.0 / 7); D.poly(g, [[0, h * 0.8], [Math.sin(a) * h * 0.38, h * 0.8 + Math.cos(a) * h * 0.18], [Math.sin(a) * h * 0.42, h * 0.8 + Math.cos(a) * h * 0.1 - 0.3], [Math.sin(a) * 0.3, h * 0.82]]); } }, { w: h * 0.95, h: h * 1.05, name: 'palm' });
+const palmPaint = (P) => { const { box, g } = P; base2(P, MA.palm, 0.12); P.layer((gg) => { gg.fillStyle = MA.trunk; gg.beginPath(); gg.moveTo(-0.22, 0); gg.lineTo(0.22, 0); gg.lineTo(0.12, box.h * 0.75); gg.lineTo(-0.12, box.h * 0.75); gg.closePath(); gg.fill(); }, MA.trunk); P.draw(() => { g.fillStyle = P2.shade(MA.trunk, -0.3); for (let y = 0.2; y < box.h * 0.74; y += 0.28) g.fillRect(-0.2, y, 0.4, 0.05); }); P.marks('hatch', { color: '#a6c97a', alpha: 0.45, size: 0.05, angle: 0.6, region: { ...box, y0: box.h * 0.7 } }); P.innerShade('#1e2e12', { alpha: 0.3, blurPx: 6 }); };
+const palm = (x, z, s = 1) => { const h = between(7, 8.5) * s; return popup(palmPts(h), palmPaint, { x, z, cross: true, sway: 0.6, solid: 0.5 }); };
+// zellige: eight-point stars in teal, cream and red, printed on the court
+function zellige(g, X, Z, x, z, rx, rz) {
+  const s = 0.7;
+  for (let i = -Math.ceil(rx / s); i <= Math.ceil(rx / s); i++) for (let j = -Math.ceil(rz / s); j <= Math.ceil(rz / s); j++) {
+    const cx = x + i * s, cz = z + j * s; if ((i * s / rx) ** 2 + (j * s / rz) ** 2 > 1) continue;
+    g.fillStyle = MA.zel2; g.fillRect(X(cx - s / 2), Z(cz - s / 2), s * PPU, s * PPU);
+    g.fillStyle = (i + j) % 2 ? MA.zel1 : MA.zel3;
+    for (const rot of [0, Math.PI / 4]) { g.save(); g.translate(X(cx), Z(cz)); g.rotate(rot); g.fillRect(-s * 0.22 * PPU, -s * 0.22 * PPU, s * 0.44 * PPU, s * 0.44 * PPU); g.restore(); }
+  }
+}
+
+// ---- UK (the ask-me box): a red pillar box is the box; a telephone box, a double-decker bus, a Cotswold cottage with
+// roses, foxgloves and lavender, a Victorian lamp. references/countries/uk
+const UK = { red: '#c8302c', redD: '#8f1f1c', black: '#262426', gold: '#d4a84a', stone: '#dcc289', stoneD: '#bda16a', green: '#2f4d38', rose: '#e48aa0', lav: '#9a86c8', fox: '#c97bb0', gravel: '#e8d8b2', cream: '#f4ead2' };
+const pillarPts = () => P2.shape.fromDrawing((g) => { D.rect(g, -0.75, 0, 1.5, 0.35, 0.05); D.rect(g, -0.6, 0.3, 1.2, 3.0); D.rect(g, -0.75, 3.25, 1.5, 0.22, 0.05); D.ell(g, 0, 3.47, 0.7, 0.45); D.ell(g, 1.6, 4.35, 0.9, 0.55); D.poly(g, [[0.9, 4.05], [1.35, 3.95], [0.45, 3.55]]); }, { w: 5.0, h: 5.0, name: 'pillar box' });
+const pillarPaint = (P) => {
+  const { g } = P; base2(P, UK.red, 0.1);
+  P.layer((gg) => { gg.fillStyle = UK.black; gg.fillRect(-0.75, 0, 1.5, 0.35); }, UK.black, { lip: 0.6 });
+  P.layer((gg) => { gg.fillStyle = UK.black; gg.fillRect(-0.4, 2.55, 0.8, 0.12); }, UK.black);   // the slot
+  P.layer((gg) => { gg.fillStyle = UK.cream; D.rect(gg, -0.38, 1.6, 0.76, 0.7, 0.05); }, UK.cream, { rim: 0.6 });
+  text(P, 'ask', 0, 2.08, 0.26, UK.redD); text(P, 'me', 0, 1.8, 0.26, UK.redD);
+  P.layer((gg) => { gg.fillStyle = UK.gold; gg.beginPath(); gg.moveTo(-0.22, 2.85); gg.lineTo(-0.22, 3.08); gg.lineTo(-0.11, 2.96); gg.lineTo(0, 3.12); gg.lineTo(0.11, 2.96); gg.lineTo(0.22, 3.08); gg.lineTo(0.22, 2.85); gg.closePath(); gg.fill(); }, UK.gold);   // the crown
+  P.layer((gg) => { gg.fillStyle = '#fff6e8'; gg.beginPath(); gg.ellipse(1.6, 4.35, 0.9, 0.55, 0, 0, 7); gg.fill(); D.poly(gg, [[0.9, 4.05], [1.35, 3.95], [0.45, 3.55]]); }, '#fff6e8', { rim: 0.7 });   // the speech bubble
+  text(P, 'ask me!', 1.6, 4.35, 0.34, UK.redD);
+  P.innerShade('#3a0808', { alpha: 0.3, blurPx: 6 });
+};
+const phoneBoxPts = () => P2.shape.fromDrawing((g) => { D.rect(g, -0.75, 0, 1.5, 3.4); D.ell(g, 0, 3.4, 0.75, 0.22); D.rect(g, -0.1, 3.5, 0.2, 0.15); }, { w: 1.7, h: 3.8, name: 'phone box' });
+const phoneBoxPaint = (P) => {
+  const { g } = P; base2(P, UK.red, 0.1);
+  P.layer((gg) => { gg.fillStyle = UK.cream; gg.fillRect(-0.55, 2.95, 1.1, 0.25); }, UK.cream, { rim: 0.6 });
+  text(P, 'TELEPHONE', 0, 3.07, 0.17, UK.black);
+  P.draw(() => { g.fillStyle = C.pane; g.fillRect(-0.55, 0.6, 1.1, 2.15); g.fillStyle = UK.red; for (let k = 1; k < 8; k++) g.fillRect(-0.55, 0.6 + k * 0.27, 1.1, 0.05); for (const x of [-0.2, 0.15]) g.fillRect(x, 0.6, 0.05, 2.15); });
+  P.glow((gc) => gc.fillRect(-0.55, 0.6, 1.1, 2.15));
+  P.innerShade('#3a0808', { alpha: 0.3, blurPx: 6 });
+};
+const busPts = () => P2.shape.fromDrawing((g) => { D.rect(g, -3.0, 0.35, 6.0, 3.3, 0.3); D.ell(g, -2.0, 0.43, 0.42, 0.42); D.ell(g, 1.9, 0.43, 0.42, 0.42); }, { w: 6.4, h: 3.8, name: 'bus' });
+const busPaint = (P) => {
+  const { g } = P; base2(P, UK.red, 0.08);
+  P.layer((gg) => { gg.fillStyle = UK.cream; gg.fillRect(-3.0, 1.95, 6.0, 0.14); }, UK.cream);
+  P.draw(() => { for (const y of [1.0, 2.35]) for (let k = 0; k < 6; k++) { g.fillStyle = C.pane; g.fillRect(-2.75 + k * 0.92, y, 0.75, 0.75); } g.fillStyle = UK.black; g.fillRect(-2.6, 3.25, 1.6, 0.28); g.fillStyle = UK.red; });
+  P.glow((gc) => { for (const y of [1.0, 2.35]) for (let k = 0; k < 6; k++) gc.fillRect(-2.75 + k * 0.92, y, 0.75, 0.75); });
+  text(P, '42  BOOK ST', -1.8, 3.39, 0.2, UK.gold);
+  P.layer((gg) => { gg.fillStyle = UK.black; for (const x of [-2.0, 1.9]) { gg.beginPath(); gg.arc(x, 0.38, 0.4, 0, 7); gg.fill(); } }, UK.black, { rim: 0.6 });
+  P.draw(() => { g.fillStyle = '#9a9a9a'; for (const x of [-2.0, 1.9]) { g.beginPath(); g.arc(x, 0.38, 0.15, 0, 7); g.fill(); } });
+  P.innerShade('#3a0808', { alpha: 0.25, blurPx: 8 });
+};
+const cottagePts = () => P2.shape.fromDrawing((g) => { D.rect(g, -2.4, 0, 4.8, 2.6); D.poly(g, [[-2.7, 2.5], [2.7, 2.5], [1.2, 4.6], [-1.2, 4.6]]); D.rect(g, 1.2, 3.6, 0.5, 1.4); }, { w: 5.6, h: 5.1, name: 'cottage' });
+const cottagePaint = (P) => {
+  const { g } = P; base2(P, UK.stone, 0.06);
+  P.draw(() => { g.fillStyle = P2.rgba(UK.stoneD, 0.6); for (let y = 0.2; y < 2.5; y += 0.3) for (let x = -2.3 + ((y * 10) % 2 ? 0.2 : 0); x < 2.3; x += 0.55) g.fillRect(x, y, 0.45, 0.04); });
+  P.layer((gg) => { gg.fillStyle = '#b39a6a'; gg.beginPath(); gg.moveTo(-2.7, 2.5); gg.lineTo(2.7, 2.5); gg.lineTo(1.2, 4.6); gg.lineTo(-1.2, 4.6); gg.closePath(); gg.fill(); gg.fillRect(1.2, 3.6, 0.5, 1.4); }, '#b39a6a', { lip: 0.7 });
+  P.draw(() => { g.fillStyle = P2.rgba('#8a7448', 0.6); for (let y = 2.7; y < 4.5; y += 0.25) g.fillRect(-2.6 + (y - 2.5) * 0.7, y, 5.2 - (y - 2.5) * 1.4, 0.04); });
+  P.layer((gg) => { gg.fillStyle = UK.green; D.rect(gg, -0.4, 0, 0.8, 1.6, 0.4); }, UK.green, { rim: 0.6 });
+  P.draw(() => { for (const x of [-1.5, 1.5]) { g.fillStyle = '#3a3a3a'; g.fillRect(x - 0.45, 1.0, 0.9, 0.9); g.fillStyle = C.pane; g.fillRect(x - 0.38, 1.07, 0.76, 0.76); g.strokeStyle = '#3a3a3a'; g.lineWidth = 0.03; for (let k = 1; k < 4; k++) { g.beginPath(); g.moveTo(x - 0.38 + k * 0.19, 1.07); g.lineTo(x - 0.38 + k * 0.19, 1.83); g.stroke(); } } });
+  P.glow((gc) => { for (const x of [-1.5, 1.5]) gc.fillRect(x - 0.38, 1.07, 0.76, 0.76); });
+  P.layer((gg) => { for (let k = 0; k < 22; k++) { gg.fillStyle = k % 3 ? UK.rose : '#7a9a52'; gg.beginPath(); gg.arc(-0.8 + Math.sin(k) * 0.35 + (k % 2) * 1.6, 0.3 + k * 0.1, 0.14, 0, 7); gg.fill(); } }, UK.rose);   // climbing roses
+  P.innerShade('#3a2a10', { alpha: 0.22, blurPx: 8 });
+};
+// a cottage-garden clump: foxgloves and lavender spikes over a green mound
+const cottageFlowersPts = () => P2.shape.fromDrawing((g) => { D.ell(g, 0, 0.47, 1.3, 0.45); for (let k = 0; k < 6; k++) D.rect(g, -1.0 + k * 0.4 - 0.08, 0.3, 0.16, 1.2 + (k % 3) * 0.35, 0.08); }, { w: 2.8, h: 2.4, name: 'cottage flowers' });
+const cottageFlowersPaint = (P) => { const { g } = P; base2(P, '#6f8f4c', 0.1); P.draw(() => { for (let k = 0; k < 6; k++) { const x = -1.0 + k * 0.4, top = 0.3 + 1.2 + (k % 3) * 0.35; g.fillStyle = k % 2 ? UK.lav : UK.fox; for (let y = 0.9; y < top; y += 0.16) { g.beginPath(); g.arc(x, y, 0.09, 0, 7); g.fill(); } } g.fillStyle = UK.rose; for (let k = 0; k < 6; k++) { g.beginPath(); g.arc(-1.0 + k * 0.42, 0.45 + (k % 2) * 0.12, 0.13, 0, 7); g.fill(); } }); };
+const victorianLampPts = () => P2.shape.fromDrawing((g) => { D.rect(g, -0.1, 0, 0.2, 3.4); D.rect(g, -0.3, 0, 0.6, 0.4, 0.05); D.poly(g, [[-0.35, 3.3], [0.35, 3.3], [0.25, 3.95], [-0.25, 3.95]]); D.poly(g, [[-0.42, 3.95], [0.42, 3.95], [0, 4.3]]); D.rect(g, -0.4, 2.85, 0.8, 0.07); }, { w: 1.0, h: 4.4, name: 'victorian lamp' });
+const victorianLampPaint = (P) => { const { g } = P; base2(P, UK.black, 0.12); P.draw(() => { g.fillStyle = C.pane; g.beginPath(); g.moveTo(-0.27, 3.36); g.lineTo(0.27, 3.36); g.lineTo(0.2, 3.9); g.lineTo(-0.2, 3.9); g.closePath(); g.fill(); }); P.glow((gc) => { gc.beginPath(); gc.moveTo(-0.27, 3.36); gc.lineTo(0.27, 3.36); gc.lineTo(0.2, 3.9); gc.lineTo(-0.2, 3.9); gc.closePath(); gc.fill(); }); };
+
+// ---- China (the cover, Matcha Hill): Longjing terraces, a red-pillared pavilion with an ink-tile roof, a stone arch
+// bridge over a stream, a Taihu rock. references/countries/china-cover
+const pavilionPts = () => P2.shape.fromDrawing((g) => { D.rect(g, -2.0, 0, 4.0, 0.45); for (const x of [-1.6, 0, 1.6]) D.rect(g, x - 0.14, 0.4, 0.28, 2.4); D.rect(g, -1.7, 0.9, 3.4, 0.5); D.poly(g, [[-2.9, 2.9], [-2.2, 2.7], [2.2, 2.7], [2.9, 2.9], [2.3, 3.3], [0.25, 4.5], [-0.25, 4.5], [-2.3, 3.3]]); D.ell(g, 0, 4.75, 0.22, 0.3); }, { w: 6.2, h: 5.1, name: 'pavilion' });
+const pavilionPaint = (P) => {
+  const { g } = P; base2(P, '#9a3a2c', 0.08);
+  P.layer((gg) => { gg.fillStyle = CN.stoneL; gg.fillRect(-2.0, 0, 4.0, 0.45); }, CN.stoneL, { lip: 0.6 });
+  P.layer((gg) => { gg.fillStyle = CN.red; for (const x of [-1.6, 0, 1.6]) gg.fillRect(x - 0.14, 0.4, 0.28, 2.4); }, CN.red, { lip: 0.6 });
+  P.layer((gg) => { gg.fillStyle = CN.woodL; gg.fillRect(-1.7, 0.9, 3.4, 0.12); gg.fillRect(-1.7, 1.3, 3.4, 0.1); for (let x = -1.5; x < 1.6; x += 0.3) gg.fillRect(x, 0.9, 0.05, 0.5); }, CN.woodL);   // the railing
+  P.layer((gg) => { gg.fillStyle = CN.gold; gg.fillRect(-1.9, 2.5, 3.8, 0.22); }, CN.gold);   // the painted beam
+  P.layer((gg) => { gg.fillStyle = CN.tile; gg.beginPath(); gg.moveTo(-2.9, 2.9); gg.lineTo(-2.2, 2.7); gg.lineTo(2.2, 2.7); gg.lineTo(2.9, 2.9); gg.lineTo(2.3, 3.3); gg.lineTo(0.25, 4.5); gg.lineTo(-0.25, 4.5); gg.lineTo(-2.3, 3.3); gg.closePath(); gg.fill(); }, CN.tile, { lip: 0.8 });
+  P.draw(() => { g.fillStyle = P2.shade(CN.tile, -0.25); for (let k = -8; k <= 8; k++) { g.beginPath(); g.moveTo(k * 0.03, 4.4); g.lineTo(k * 0.27, 2.78); g.lineTo(k * 0.27 + 0.07, 2.78); g.closePath(); g.fill(); } g.fillStyle = CN.tileL; for (let x = -2.1; x <= 2.1; x += 0.3) { g.beginPath(); g.arc(x, 2.8, 0.07, 0, 7); g.fill(); } });
+  P.layer((gg) => { gg.fillStyle = CN.gold; gg.beginPath(); gg.ellipse(0, 4.75, 0.2, 0.28, 0, 0, 7); gg.fill(); }, CN.gold);
+  P.innerShade('#2a1410', { alpha: 0.28, blurPx: 8 });
+};
+const archBridgePts = () => P2.shape.fromDrawing((g) => { g.beginPath(); g.moveTo(-3.0, 0); g.quadraticCurveTo(0, 2.6, 3.0, 0); g.lineTo(2.4, 0); g.quadraticCurveTo(0, 1.6, -2.4, 0); g.closePath(); g.fill(); g.beginPath(); g.moveTo(-3.0, 0.5); g.quadraticCurveTo(0, 3.3, 3.0, 0.5); g.lineTo(3.0, 0.2); g.quadraticCurveTo(0, 2.9, -3.0, 0.2); g.closePath(); g.fill(); for (let k = -5; k <= 5; k++) { const x = k * 0.5, y = 1.3 * (1 - (x / 3) ** 2); D.rect(g, x - 0.06, y, 0.12, 0.6); } }, { w: 6.4, h: 2.4, name: 'arch bridge' });
+const archBridgePaint = (P) => { const { g } = P; base2(P, CN.stoneL, 0.08); P.draw(() => { g.strokeStyle = P2.rgba(P2.shade(CN.stone, -0.3), 0.6); g.lineWidth = 0.04; for (let k = -6; k <= 6; k++) { g.beginPath(); g.moveTo(k * 0.45, 0); g.lineTo(k * 0.45 * 1.05, 0.9 * (1 - (k / 7) ** 2)); g.stroke(); } }); P.innerShade('#3a3a36', { alpha: 0.3, blurPx: 6 }); };
+const taihuPts = () => P2.roughen(P2.shape.radial(rnd, { cx: 0, cy: 1.3, rx: 0.8, ry: 1.3, lobes: 7, depth: 0.22 }), rnd);
+const taihuHoles = () => [[[-0.25, 1.6], [0.0, 1.95], [0.2, 1.6], [0.0, 1.35]], [[0.1, 0.8], [0.35, 1.05], [0.45, 0.75], [0.25, 0.55]]];
+const taihuPaint = (P) => { base2(P, '#b8b5ac', 0.12); P.marks('dot', { color: '#8a877e', alpha: 0.5, size: 0.06, density: 0.5 }); P.innerShade('#3a3a36', { alpha: 0.4, blurPx: 8 }); };
+
+// ---- each country's small pieces: the generic kinds a spread swaps (spread({ swap })) for its own -----------------
+const bloomBushPaint = (leaf, blooms, r = 0.32) => (P) => {
+  const { box } = P; base2(P, leaf, 0.1);
+  P.layer((g) => { for (let k = 0; k < 12; k++) { g.fillStyle = P.r() < 0.5 ? P2.shade(leaf, 0.15) : P2.shade(leaf, -0.1); P2.fillLeaf(g, box.x0 + box.w * (0.1 + P.r() * 0.8), box.y0 + box.h * (0.2 + P.r() * 0.6), box.w * 0.16, P.r() * 6.28, 0.35); } }, leaf);
+  P.layer((g) => { for (let k = 0; k < 7; k++) { const x = box.x0 + box.w * (0.14 + (k / 6) * 0.72), y = box.y0 + box.h * (0.5 + P.r() * 0.38); g.fillStyle = pick(blooms); g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.fillStyle = 'rgba(255,255,255,0.45)'; g.beginPath(); g.arc(x - r * 0.25, y + r * 0.25, r * 0.4, 0, 7); g.fill(); } }, blooms[0], { lip: 0.6 });
+  P.innerShade(P2.shade(leaf, -0.6), { alpha: 0.3, blurPx: 6 });
+};
+const bushPts = () => P2.roughen(mound(3.0, 1.7, 8, 0.22), rnd);
+const geraniumPaint = (P) => { const { box } = P; P.fill('#6f8f4c'); P.layer((g) => { g.fillStyle = '#b8603e'; g.beginPath(); g.moveTo(-0.38, 0); g.lineTo(0.38, 0); g.lineTo(0.48, 0.6); g.lineTo(-0.48, 0.6); g.closePath(); g.fill(); }, '#b8603e', { rim: 0.6 }); P.marks('dot', { color: DE.geranium, alpha: 0.9, size: 0.1, density: 0.6, region: { ...box, y0: 0.75 } }); P.innerShade('#2a1608', { alpha: 0.3, blurPx: 5 }); };
+const pearPts = () => P2.shape.fromDrawing((g) => { D.ell(g, 0, 0.55, 0.42, 0.55); D.ell(g, -0.5, 1.2, 0.32, 0.42, 0.5); D.ell(g, 0.45, 1.25, 0.3, 0.4, -0.5); D.ell(g, 0.05, 1.65, 0.26, 0.34); }, { w: 1.8, h: 2.1, name: 'prickly pear' });
+const pearPaint = (P) => { base2(P, US.cactus, 0.12); P.marks('dot', { color: '#f4ecd0', alpha: 0.7, size: 0.035, density: 0.6 }); P.layer((g) => { g.fillStyle = '#e8506a'; for (const [x, y] of [[-0.6, 1.6], [0.6, 1.62], [0.1, 1.98]]) { g.beginPath(); g.ellipse(x, y, 0.09, 0.12, 0, 0, 7); g.fill(); } }, '#e8506a'); P.innerShade('#1e3418', { alpha: 0.3, blurPx: 5 }); };
+const planterPts = () => P2.shape.fromDrawing((g) => { D.rect(g, -1.0, 0, 2.0, 0.7, 0.04); for (let k = 0; k < 6; k++) D.ell(g, -0.85 + k * 0.34, 0.85 + (k % 2) * 0.12, 0.26, 0.3); }, { w: 2.3, h: 1.4, name: 'planter' });
+const planterPaint = (P) => { const { box } = P; P.fill('#6f8f4c'); P.layer((g) => { g.fillStyle = FR.green; g.fillRect(-1.0, 0, 2.0, 0.7); }, FR.green, { rim: 0.6 }); P.draw((g) => { g.fillStyle = FR.gold; g.fillRect(-1.0, 0.55, 2.0, 0.05); }); P.marks('dot', { color: FR.pink, alpha: 0.9, size: 0.09, density: 0.6, region: { ...box, y0: 0.75 } }); P.marks('dot', { color: FR.red, alpha: 0.8, size: 0.07, density: 0.3, region: { ...box, y0: 0.75 } }); };
+const FILLERS = {
+  peony: (x, z, sc) => { const h = popup(bushPts(), bloomBushPaint('#6a8a46', ['#e46f8e', '#f2a7bd', '#c8384a']), { x, z, scale: sc * 0.8, sway: 0.3 }); LIFE.flowers.push([x, z]); return h; },
+  qhpot: (x, z, sc) => popup(potPts(), qinghuaPaint, { x, z, scale: sc }),
+  geranium: (x, z, sc) => popup(potPts(), geraniumPaint, { x, z, scale: sc * 1.1 }),
+  firlet: (x, z, sc) => fir(x, z, 0.4 * sc),
+  topiary: (x, z, sc) => popup(topiaryPts(), topiaryPaint, { x, z, scale: sc * 0.75, solid: 0.3 }),
+  rosebush: (x, z, sc) => { const h = popup(bushPts(), bloomBushPaint('#5f8444', ['#e48aa0', '#f4c6d4', '#c8303c', '#fff2f0'], 0.26), { x, z, scale: sc * 0.8, sway: 0.3 }); LIFE.flowers.push([x, z]); return h; },
+  cactus: (x, z, sc) => saguaro(x, z, 0.5 * sc),
+  pear: (x, z, sc) => popup(pearPts(), pearPaint, { x, z, scale: sc * 0.9 }),
+  frplanter: (x, z, sc, yaw) => popup(planterPts(), planterPaint, { x, z, yaw, scale: sc }),
+  agaveY: (x, z, sc) => popup(agavePotPts(), agavePotPaint(MA.yellow), { x, z, scale: sc * 0.75 }),
+  agaveO: (x, z, sc) => popup(agavePotPts(), agavePotPaint('#e2733a'), { x, z, scale: sc * 0.75 }),
+  agaveT: (x, z, sc) => popup(agavePotPts(), agavePotPaint(MA.teal), { x, z, scale: sc * 0.7 }),
+  cottage: (x, z, sc) => popup(cottageFlowersPts(), cottageFlowersPaint, { x, z, scale: sc * 0.8, sway: 0.4 }),
+};
+const VIG_X = {
+  // France: a café terrace: printed paving, two big bistro sets
+  terrace(x, z) {
+    printOn(({ g, X, Z }) => { g.fillStyle = 'rgba(217,210,194,0.95)'; g.beginPath(); g.roundRect(X(x - 3.4), Z(z - 2.1), 6.8 * PPU, 4.2 * PPU, 0.3 * PPU); g.fill(); g.strokeStyle = 'rgba(150,140,120,0.45)'; g.lineWidth = 1.5; for (let i = -3; i < 3; i++) for (let j = -2; j < 2; j++) g.strokeRect(X(x + i * 1.1 + 0.05), Z(z + j * 1.0 + 0.05), 1.0 * PPU, 0.9 * PPU); });
+    put(bistroPts(), bistroPaint, { x: x - 1.5, z: z - 0.4, yaw: 0.15, scale: 1.45, solid: 0.9 }); put(bistroPts(), bistroPaint, { x: x + 1.7, z: z + 0.8, yaw: -0.2, scale: 1.35, solid: 0.9 });
+    mark(x, z, 3.6);
+  },
+  // Morocco: a rug laid out with pots and a lantern on it
+  rugs(x, z) {
+    printOn(({ g, X, Z }) => { g.save(); g.translate(X(x), Z(z)); g.rotate(-0.1); g.fillStyle = MA.rug1; g.fillRect(-2.6 * PPU, -1.6 * PPU, 5.2 * PPU, 3.2 * PPU); g.fillStyle = MA.rug2; for (let k = -2; k <= 2; k++) { g.beginPath(); g.moveTo(k * PPU, -0.9 * PPU); g.lineTo(k * PPU + 0.5 * PPU, 0); g.lineTo(k * PPU, 0.9 * PPU); g.lineTo(k * PPU - 0.5 * PPU, 0); g.closePath(); g.fill(); } g.strokeStyle = '#f4ead2'; g.lineWidth = 4; g.strokeRect(-2.4 * PPU, -1.4 * PPU, 4.8 * PPU, 2.8 * PPU); g.restore(); });
+    put(agavePotPts(), agavePotPaint(MA.yellow), { x: x - 1.6, z: z - 0.5, scale: 0.8 }); put(agavePotPts(), agavePotPaint(MA.teal), { x: x + 1.7, z: z + 0.3, scale: 0.7 });
+    const cat = put(...catPiece('#efe4d2'), { x: x + 0.2, z: z + 0.6, yaw: 0.2, scale: ONE * 1.2 }); if (cat) LIFE.creatures.push([cat, 'pet']);
+    mark(x, z, 3.2);
+  },
+  // UK: a picnic on a red tartan rug, a wicker basket, roses
+  picnic(x, z) {
+    printOn(({ g, X, Z }) => { g.save(); g.translate(X(x), Z(z)); g.rotate(-0.12); const s2 = 0.62 * PPU; for (let i = -4; i < 4; i++) for (let j = -3; j < 3; j++) { g.fillStyle = (i + j) % 2 ? 'rgba(178,52,48,0.92)' : 'rgba(120,32,34,0.92)'; g.fillRect(i * s2, j * s2, s2, s2); } g.strokeStyle = 'rgba(240,200,90,0.7)'; g.lineWidth = 2; for (let i = -4; i <= 4; i++) { g.beginPath(); g.moveTo(i * s2 + s2 / 2, -3 * s2); g.lineTo(i * s2 + s2 / 2, 3 * s2); g.stroke(); } g.restore(); });
+    put(basketPts(), basketPaint, { x: x - 1.2, z: z - 0.4, yaw: 0.2 });
+    const cat = put(...catPiece('#7d746a'), { x: x + 2.0, z: z - 1.0, yaw: -0.3, scale: ONE * 1.2 }); if (cat) LIFE.creatures.push([cat, 'pet']);
+    put(cottageFlowersPts(), cottageFlowersPaint, { x: x + 0.6, z: z - 2.6, scale: 0.8, sway: 0.4 });
+    mark(x, z, 3.4);
+  },
+};
+
 // ---- the spreads ---------------------------------------------------------------------------------------------------
 // Layout of every spread: the place stands on the LEFT page (the note card opens over the right page's outer half),
 // Vivian starts on the right page and a lane runs from her to the door.
 const SPAWN = [6, 2.5];
 const SPREADS = [];
-function spread(id, title, { door, laneTo, print, build }) {
-  const s = { id, title, door, pieces: [], keep: [], solids: [], prints: [], lane: laneTo ? P2.pathLine(laneTo) : null };
+function spread(id, title, { door, laneTo, print, build, swap = null }) {
+  const s = { id, title, door, swap, pieces: [], keep: [], solids: [], prints: [], lane: laneTo ? P2.pathLine(laneTo) : null };
   s.laneDist = (x, z) => (s.lane ? s.lane.dist(x, z) : 1e9);
   BUILD = s; rnd = P2.rng(1000 + SPREADS.length * 97);
   mark(SPAWN[0], SPAWN[1], 2.2);
@@ -675,8 +1332,16 @@ const houseDims = (w, d, wallH, roofH) => ({ w, d, wallH, roofH });
 const lanePts = (door) => [[6, 2.5], [1, 1.2], [door[0] + 4.4, door[1] + 1.6], door];
 
 spread('home', 'matcha hill', {
+  // China: Longjing tea terraces, a red-pillared pavilion, a stone arch bridge over a stream, a Taihu rock
+  swap: { hydrangea: 'peony', flowers: 'peony', pot: 'qhpot' },
   door: [12.5, 3.2],
-  print: ({ hand, torn, blob }) => {
+  print: ({ g, X, Z, hand, torn, blob }) => {
+    for (let k = 0; k < 7; k++) {   // terraces: curved tea rows across the back of the left page
+      g.strokeStyle = k % 2 ? 'rgba(108,138,60,0.55)' : 'rgba(142,164,78,0.5)'; g.lineWidth = 0.55 * PPU; g.lineCap = 'round';
+      g.beginPath(); g.moveTo(X(-18.4), Z(-17.8 + k * 1.15)); g.bezierCurveTo(X(-13), Z(-16.2 + k * 1.15), X(-7), Z(-19 + k * 1.15), X(-1.2), Z(-17.2 + k * 1.15)); g.stroke();
+    }
+    g.strokeStyle = CN.water; g.lineWidth = 1.5 * PPU; g.beginPath(); g.moveTo(X(-18.6), Z(-6.2)); g.bezierCurveTo(X(-14), Z(-8.6), X(-9), Z(-4.6), X(-1.4), Z(-7.4)); g.stroke();   // the stream
+    g.strokeStyle = 'rgba(255,255,255,0.45)'; g.lineWidth = 2; for (let k = 0; k < 7; k++) { const x = -17 + k * 2.3; g.beginPath(); g.ellipse(X(x), Z(-6.6 + Math.sin(k) * 0.6), 14, 4, 0, 0, Math.PI); g.stroke(); }
     hand('Matcha Hill', -16.6, 3.0, 2.9, '#4f3f68', 'left', SCRIPT, '700');
     hand('a pop-up book about vivian li', -16.2, 5.6, 1.2, 'rgba(80,60,45,0.85)', 'left', SCRIPT, '600');
     torn(blob(10, -5, 5.4, 3.0, 40, 0.05), C.clay);                                  // the badminton court
@@ -684,112 +1349,167 @@ spread('home', 'matcha hill', {
   build: () => {
     mark(-10, 4.2, 6.5);   // the printed title stays clear
     teaRows(-16, -13.5, 3, 4, 3.4, 2.8);
-    cloudPine(-17, -15.5); wisteria(2.6, -14.5, 0.95); wisteria(16.5, -14, 1);
+    popup(pavilionPts(), pavilionPaint, { x: -5.4, z: -12.4, yaw: 0.05, scale: 1.05, solid: 1.6 }); mark(-5.4, -12.4, 3.2);
+    popup(archBridgePts(), archBridgePaint, { x: -12.2, z: -6.4, yaw: 0.05, scale: 0.9 }); mark(-12.2, -6.4, 3.0); mark(-15.5, -6.6, 1.6); mark(-7.5, -5.6, 1.6);
+    popup(taihuPts(), taihuPaint, { x: -2.6, z: -8.8, holes: taihuHoles(), scale: 1.2, solid: 0.5 }); mark(-2.6, -8.8, 1.4);
+    cloudPine(-17, -15.5); wisteria(2.6, -14.5, 0.95); popup(bambooPts(6.5), bambooPaint, { x: 16.5, z: -14, cross: true, sway: 0.6 });
     popup(netPts(), netPaint, { x: 10, z: -5, yaw: 0, scale: 0.85 }); walk.solid(10, -5, 0.7); mark(10, -5, 5);
     popup(shuttlePts(), shuttlePaint, { x: 7, z: -2.5, yaw: 0.3, scale: 1.1 * ONE }); popup(shuttlePts(), shuttlePaint, { x: 13.5, z: -7, yaw: -0.4, scale: 0.9 * ONE });
     popup(signPts(), signPaint('turn the', 'page  ->'), { x: 12.5, z: 3.2, yaw: -0.15, solid: 0.3 }); mark(12.5, 3.2, 1.6);
     group(16, -1.2, ['hydrangea', 'flowers', 'cat'], 0.8);
-    group(-3.5, -5.5, ['bamboo', 'rock', 'tuft'], 0.8);
-    popup(lampPts(), lampPaint, { x: 2.2, z: 1.5, scale: 1.1 });
-    VIG.tea(10, -16.2); VIG.picnic(14.5, 6.6); VIG.gym(3.6, 6.8);
+    group(-3.5, -3.5, ['bamboo', 'rock', 'tuft'], 0.8);
+    H.glowing(popup(lanternPostPts(), lanternPostPaint, { x: 2.2, z: 1.5, scale: 1.1, solid: 0.3 }).group);
+    VIG.tea(10, -16.2); VIG_CN.teatable(14.5, 6.6); VIG.gym(3.6, 6.8);
   },
 });
 spread('about', 'the tea house', {
+  // China: a Huizhou teahouse (white walls, ink-grey tiles, horse-head walls) on a bluestone court, a moon gate, a lotus pond
+  swap: { hydrangea: 'peony', flowers: 'peony', pot: 'qhpot' },
   door: [-8.4, -3.4], laneTo: lanePts([-8.4, -3.2]),
-  print: ({ torn, blob }) => { torn(blob(-8.6, -3.4, 5.6, 3.4, 44, 0.06), C.plaza); },
+  print: ({ g, X, Z, r, torn, blob }) => {
+    torn(blob(-8.6, -3.4, 5.8, 3.5, 44, 0.06), CN.stoneL);                               // the bluestone court
+    g.strokeStyle = P2.rgba(P2.shade(CN.stone, -0.25), 0.55); g.lineWidth = 2;
+    for (let zz = -6.6; zz < 0; zz += 1.1) for (let xx = -14 + (Math.round(zz * 10) % 2) * 0.7; xx < -3; xx += 1.4) {
+      if (((xx + 8.6) / 5.8) ** 2 + ((zz + 3.4) / 3.5) ** 2 < 0.8) g.strokeRect(X(xx), Z(zz), 1.3 * PPU, 1.0 * PPU);
+    }
+  },
   build: () => {
-    const tea = building('about', -8.6, -6.2, 0.12, houseDims(6, 4.3, 3.6, 2.6), { front: frontPaint({ sign: 'about.me', door: C.teal, windows: 2 }), gable: gablePaint(), roof: roofPaint(C.coral) });
-    { const steam = new H.THREE.Object3D(); steam.position.set(1.3, 3.6 + 2.6 + 0.2, -2.2); tea.node.add(steam); LIFE.chimneys.push({ object: steam }); }
-    mark(tea.cx, tea.cz, 4.4);
-    for (const [x, z] of [[-4.4, -3.8], [-13, -4.6]]) { H.glowing(popup(lanternPts(), lanternPaint, { x, z, scale: 1.3, solid: 0.5 }).group); mark(x, z, 1.2); }
-    for (const dx of [-1.8, 1.8]) popup(potPts(), potPaint, { x: tea.door[0] + dx, z: tea.door[1] - 1.5, scale: 1.0 });
-    popup(benchPts(), woodPaint(C.wood, 2), { x: -6, z: 1.8, yaw: 0.2, solid: 0.6 }); mark(-6, 1.8, 1.6);
-    wisteria(-2.4, -14.5); wisteria(-17, -13.5, 0.95); cloudPine(16.5, -14.5);
-    group(-15.5, 1.2, ['hydrangea', 'flowers', 'cat'], 0.85);
+    const dims = houseDims(6.4, 4.3, 4.0, 2.0);
+    const tea = building('about', -8.6, -6.2, 0.1, dims, { front: cnFrontPaint({ plaque: '茶馆' }), gable: cnGablePaint, roof: cnRoofPaint });
+    const card = (pts, paint, seed) => makeCard(pts, { paint, paper: H.paper, thickness: 0.08, pxPerUnit: 48, seed });
+    // the ridge with curled ends; the horse-head walls at both front corners; red lanterns either side of the door
+    const ridge = card(ridgePts(dims.w + 0.4), ridgePaint, 911); ridge.position.set(0, -0.12, 0.02); tea.node.userData.ridge.add(ridge);
+    const tall = dims.wallH + 1.0;
+    for (const sx of [-1, 1]) {
+      const wall = card(horsePts(tall), horsePaint(tall), 913 + sx); wall.position.set(sx * (dims.w / 2 + 0.15), 0, 0.42); tea.node.add(wall);
+      const lan = card(redLanternPts(), redLanternPaint, 917 + sx); lan.position.set(sx * 1.45, dims.wallH * 0.48, 0.32); tea.node.add(lan);
+    }
+    { const steam = new H.THREE.Object3D(); steam.position.set(1.3, 4.0 + 2.0 + 0.2, -2.2); tea.node.add(steam); LIFE.chimneys.push({ object: steam }); }
+    mark(tea.cx, tea.cz, 4.6);
+    popup(teaFlagPts(), teaFlagPaint, { x: -3.6, z: -4.6, yaw: -0.1, sway: 0.5, solid: 0.4 }); mark(-3.6, -4.6, 1.4);
+    H.glowing(popup(lanternPostPts(), lanternPostPaint, { x: -11.2, z: 2.4, scale: 1.2, solid: 0.4 }).group); mark(-11.2, 2.4, 1.3);
+    for (const dx of [-2.1, 2.1]) popup(potPts(), qinghuaPaint, { x: tea.door[0] + dx, z: tea.door[1] - 1.4, scale: 1.0 });
+    popup(moonGatePts(), moonGatePaint, { x: -15.4, z: -0.4, yaw: 0.3, scale: 0.72, holes: [moonHole()], solid: 0.9 }); mark(-15.4, -0.4, 2.6);
+    popup(benchPts(), woodPaint(CN.woodL, 2), { x: -6, z: 1.8, yaw: 0.2, solid: 0.6 }); mark(-6, 1.8, 1.6);
+    wisteria(-2.4, -14.5); cloudPine(-17, -13.5, 0.95); popup(bambooPts(6), bambooPaint, { x: 16.5, z: -14.5, cross: true, sway: 0.6 });
     group(12, -8.5, ['teabush', 'teabush', 'rock', 'tuft'], 1.0);
     group(15, 1.5, ['flowers', 'pot', 'tuft'], 0.8);
-    H.glowing(popup(lampPts(), lampPaint, { x: 2.5, z: -3.5, scale: 1.1 }).group);
-    VIG.tea(10, -16.2); VIG.picnic(13.6, 6.6); VIG.bench(5, -8.6);
+    VIG.tea(10, -16.2); VIG_CN.teatable(13.6, 6.6); VIG_CN.lotus(5, -8.6);
   },
 });
 spread('builds', 'the workshop', {
-  door: [-8, -3.6], laneTo: lanePts([-8, -3.6]),
+  // Germany: a half-timbered workshop on a cobbled court, its guild sign, a gate tower with a clock, firs
+  swap: { hydrangea: 'geranium', teabush: 'firlet', pot: 'geranium' },
+  door: [-9.1, -3.6], laneTo: lanePts([-9.1, -3.6]),
+  print: ({ g, X, Z, r }) => {   // the cobbled court in front of the door
+    for (let k = 0; k < 520; k++) { const a = r() * 6.283, d = Math.sqrt(r()), px = X(-8.6 + Math.cos(a) * 5.6 * d), pz = Z(-3.2 + Math.sin(a) * 3.2 * d); g.fillStyle = r() < 0.5 ? DE.cobble : DE.cobbleD; g.beginPath(); g.ellipse(px, pz, 6 + r() * 3, 4.5 + r() * 2, r(), 0, 7); g.fill(); }
+  },
   build: () => {
-    const shop = building('builds', -8.2, -6.4, 0.1, houseDims(6, 4.2, 3.3, 2.1), { front: frontPaint({ sign: 'builds', door: '#7a5a46', windows: 2, trim: '#6a5a46', wall: '#ebdcbc' }), gable: gablePaint('#ebdcbc', '#6a5a46'), roof: roofPaint(C.roofG) });
+    const dims = houseDims(6.4, 4.2, 4.4, 2.8);
+    const shop = building('builds', -8.2, -6.6, 0.1, dims, { front: deFrontPaint({ sign: 'builds' }), gable: deGablePaint, roof: roofPaint(DE.roof) });
     const gear = makeCard(gearPts(), { paint: gearPaint, paper: H.paper, thickness: 0.08, pxPerUnit: 48, seed: 901 }); gear.position.set(0, 0, 0.05); shop.node.userData.ridge.add(gear);
-    mark(shop.cx, shop.cz, 4.4);
-    group(-14.5, -0.5, ['crate', 'crate', 'tuft', 'rock'], 0.9);
-    popup(bambooPts(6), bambooPaint, { x: -16, z: -13, cross: true, sway: 0.6 }); popup(bambooPts(5.2), bambooPaint, { x: -2.6, z: -13.5, cross: true, sway: 0.6 });
-    cloudPine(15.5, -14); cloudPine(5, -15, 0.9);
-    group(12.5, -7, ['rock', 'rock', 'teabush', 'tuft'], 1.0);
-    group(15.5, 1.5, ['hydrangea', 'pot'], 0.8);
-    popup(signPts(), signPaint('<- builds', 'share.doc'), { x: -1.8, z: 1.8, yaw: 0.1, solid: 0.3 });
-    VIG.gym(13.6, 6.6); VIG.garden(4.6, -9.4);
+    const sign = makeCard(ironSignPts(), { paint: ironSignPaint, paper: H.paper, thickness: 0.08, pxPerUnit: 48, seed: 903 }); sign.position.set(dims.w / 2 - 0.2, dims.wallH * 0.5, 0.35); shop.node.add(sign);
+    mark(shop.cx, shop.cz, 4.6); mark(-9.5, -4.9, 2.2); mark(-6.2, -4.9, 2.0);   // keep the door and the shop window clear
+    H.glowing(popup(towerPts(), towerPaint, { x: 14.6, z: -12.8, yaw: -0.12, scale: 0.9, solid: 1.2 }).group); mark(14.6, -12.8, 2.8);
+    group(-14.8, 0.2, ['crate', 'crate', 'tuft', 'rock'], 0.9);
+    fir(-2.8, -13.6); fir(-16.5, -13); fir(5, -15, 0.9); fir(-3.2, -9.5, 0.75); fir(18, -9.5, 0.8);
+    group(12.5, -7, ['rock', 'rock', 'tuft', 'flowers'], 1.0);
+    group(15.5, 1.5, ['flowers', 'pot'], 0.8);
+    popup(signPts(), deSignPaint('<- builds', 'share.doc'), { x: -1.8, z: 1.8, yaw: 0.1, solid: 0.3 });
+    VIG_DE.yard(13.6, 6.6); VIG.garden(4.6, -9.4);
   },
 });
 spread('piano', 'the recital hall', {
+  // Austria: the Musikverein's pink-and-cream front under a verdigris roof, Viennese lamps, a parterre, a Fiaker
+  swap: { hydrangea: 'rosebush', teabush: 'topiary', pot: 'topiary' },
   door: [-8, -4], laneTo: lanePts([-8, -4]),
+  print: ({ torn, blob }) => { torn(blob(-8.2, -3.6, 6.0, 3.2, 44, 0.05), AT.gravel); },
   build: () => {
-    const hall = building('piano', -8.2, -7, 0.08, houseDims(6.2, 4.4, 4.4, 2.7), { front: frontPaint({ sign: 'piano.hall', door: C.plum, arch: true, trim: '#7a5a46' }), gable: gablePaint('#eadcc0', '#7a5a46'), roof: roofPaint(C.plum) });
-    mark(hall.cx, hall.cz, 4.6);
+    const dims = houseDims(6.6, 4.4, 4.6, 2.2);
+    const hall = building('piano', -8.2, -7, 0.08, dims, { front: atFrontPaint, gable: atGablePaint, roof: atRoofPaint });
+    const ped = makeCard(pedimentPts(dims.w * 0.6), { paint: pedimentPaint(dims.w * 0.6), paper: H.paper, thickness: 0.08, pxPerUnit: 48, seed: 921 }); ped.position.set(0, dims.wallH - 0.05, 0.4); hall.node.add(ped);
+    mark(hall.cx, hall.cz, 4.8);
     popup(pianoPts(), pianoPaint, { x: -14.5, z: -0.8, yaw: 0.25, scale: 1.15, solid: 1.2 }); mark(-14.5, -0.8, 2.6);
     for (const [x, z, c] of [[11, -10, C.wis], [7.5, -12.5, C.coral], [14, -6, C.teal]]) popup(notePts(), notePaint(c), { x, z, scale: 1.2, sway: 0.4 });
-    wisteria(16, -14); wisteria(-2.4, -14.5, 0.95); wisteria(-17, -13);
-    group(13, 1.5, ['flowers', 'hydrangea', 'tuft'], 0.85);
+    roundTree(16, -14, '#6f9a52', '#8a6a4a'); roundTree(-2.4, -14.5, '#7aa25a', '#8a6a4a', 0.95); roundTree(-17, -13, '#6f9a52', '#8a6a4a');
+    group(13, 1.5, ['flowers', 'tuft'], 0.85);
     popup(benchPts(), woodPaint(C.wood, 2), { x: -3, z: 2, yaw: 0.1, solid: 0.6 });
-    for (const x of [-4.6, -11.8]) H.glowing(popup(lanternPts(), lanternPaint, { x, z: -4.2, scale: 1.2, solid: 0.5 }).group);
-    VIG.picnic(14, 6.6); VIG.bench(4, -5.8);
+    for (const x of [-4.4, -12.0]) H.glowing(popup(viennaLampPts(), viennaLampPaint, { x, z: -4.0, scale: 1.15, solid: 0.4 }).group);
+    put(fiakerPts(), fiakerPaint, { x: 14, z: 6.4, yaw: -0.15, solid: 1.4 }); mark(14, 6.4, 3);
+    VIG_AT.parterre(4.4, -5.8);
   },
 });
 spread('podcast', 'the radio shack', {
-  door: [-7.6, -3.4], laneTo: lanePts([-7.6, -3.4]),
+  // USA: a streamline roadside station with a neon ON AIR billboard, a motel pole sign, saguaros, a gas pump, desert sand
+  swap: { hydrangea: 'cactus', teabush: 'cactus', flowers: 'pear', pot: 'pear', bamboo: 'cactus' },
+  door: [-8.6, -3.4], laneTo: lanePts([-8.6, -3.4]),
+  print: ({ torn, blob }) => { torn(blob(-8.6, -4.6, 7.6, 4.8, 48, 0.1), US.sand); torn(blob(12, -9, 5, 3.4, 40, 0.12), US.sand); torn(blob(-8.4, -3.0, 3.4, 1.6, 30, 0.05), '#d9d3c6'); },
   build: () => {
-    const shack = building('podcast', -7.8, -6, 0.12, houseDims(5, 3.8, 3.3, 1.9), { front: frontPaint({ sign: 'on air', signColor: C.coral, door: C.coral, windows: 1, wall: '#e6dcc4', trim: C.teal }), gable: gablePaint('#e6dcc4', C.teal), roof: roofPaint(C.teal) });
-    mark(shack.cx, shack.cz, 3.8);
-    H.glowing(popup(mastPts(), mastPaint, { x: -13.8, z: -9.5, cross: true, solid: 0.5 }).group); mark(-13.8, -9.5, 1.5);
-    popup(micPts(), micPaint, { x: -13, z: -1.2, scale: 1.2, solid: 0.4 }); mark(-13, -1.2, 1.4);
-    group(-16, 1.5, ['crate', 'tuft', 'cat'], 0.85);
-    cloudPine(15, -14); cloudPine(-3, -15, 0.9);
-    group(11.5, -8, ['teabush', 'teabush', 'rock', 'flowers'], 1.0);
-    group(15, 1.6, ['pot', 'tuft'], 0.8);
-    H.glowing(popup(lampPts(), lampPaint, { x: 1.6, z: -4, scale: 1.1 }).group);
-    VIG.gym(13.6, 6.6); VIG.tea(10, -16.4); VIG.garden(4.6, -9.6);
+    const dims = houseDims(6.0, 3.8, 3.4, 0.7);
+    const shack = building('podcast', -7.8, -6, 0.1, dims, { front: usFrontPaint, gable: usGablePaint, roof: usRoofPaint });
+    const bb = makeCard(billboardPts(), { paint: billboardPaint, paper: H.paper, thickness: 0.08, pxPerUnit: 48, seed: 931 }); bb.scale.setScalar(0.8); bb.position.set(0.3, dims.wallH - 0.9, 0.5); shack.node.add(bb);
+    mark(shack.cx, shack.cz, 4.0);
+    H.glowing(popup(mastPts(), mastPaint, { x: -14.6, z: -10, cross: true, solid: 0.5 }).group); mark(-14.6, -10, 1.5);
+    H.glowing(popup(poleSignPts(), poleSignPaint, { x: 0.2, z: -6.4, yaw: -0.1, scale: 1.0, solid: 0.4 }).group); mark(0.2, -6.4, 1.8); mark(-2.2, -5.6, 2.2);
+    popup(micPts(), micPaint, { x: -13.4, z: -1.6, scale: 1.2, solid: 0.4 }); mark(-13.4, -1.6, 1.4);
+    H.glowing(popup(pumpPts(), pumpPaint, { x: -12, z: 1.8, yaw: 0.25, scale: 1.1, solid: 0.5 }).group); mark(-12, 1.8, 1.4);
+    saguaro(-17, -13); saguaro(-3.4, -13.8, 0.9); saguaro(15.5, -13.5); saguaro(9.5, -10.5, 0.8); saguaro(17, -3.5, 0.75); saguaro(-16.6, 4.5, 0.7);
+    desertRock(12.5, -8); desertRock(14, -6.6, 0.8); desertRock(-15.5, -3, 0.9);
+    group(15, 1.6, ['crate', 'tuft'], 0.8);
+    VIG.gym(13.6, 6.6); VIG.garden(4.6, -9.6);
   },
 });
 spread('yap', 'the yap board', {
+  // France: a Morris column covered in posters is the board; a café with a striped awning, bistro tables, a metro entrance
+  swap: { hydrangea: 'frplanter', teabush: 'frplanter', pot: 'frplanter' },
   door: [-8, -2.8], laneTo: lanePts([-8, -2.8]),
+  print: ({ g, X, Z, torn, blob }) => {
+    torn(blob(-8.6, -4.0, 7.0, 4.2, 48, 0.05), FR.paving);
+    g.strokeStyle = 'rgba(150,140,120,0.45)'; g.lineWidth = 1.5; for (let zz = -8; zz < 0; zz += 0.8) for (let xx = -15 + (Math.round(zz * 5) % 2) * 0.5; xx < -2; xx += 1.0) if (((xx + 8.6) / 7) ** 2 + ((zz + 4) / 4.2) ** 2 < 0.85) g.strokeRect(X(xx), Z(zz), 0.95 * PPU, 0.75 * PPU);
+  },
   build: () => {
-    popup(boardPts(), boardPaint, { x: -8, z: -5.4, yaw: 0.05, scale: 1.3, solid: 2 }); mark(-8, -5.4, 4);
-    popup(benchPts(), woodPaint(C.wood, 2), { x: -13.5, z: 0.4, yaw: 0.3, solid: 0.6 }); popup(benchPts(), woodPaint(C.woodL, 2), { x: -3.4, z: -6.5, yaw: -0.25, solid: 0.6 });
-    wisteria(-16.5, -13.5); wisteria(15.5, -14, 0.95); cloudPine(-3, -15);
-    group(11, -8, ['teabush', 'hydrangea', 'flowers', 'tuft'], 1.0);
-    group(-15.5, -6, ['pot', 'flowers', 'cat'], 0.85);
-    group(14.5, 1.5, ['rock', 'tuft'], 0.8);
-    VIG.picnic(13.6, 6.6); VIG.bench(4.6, -9.6);
+    popup(morrisPts(), morrisPaint, { x: -8, z: -5.8, yaw: 0.05, scale: 1.2, solid: 1.4 }); mark(-8, -5.8, 3.6);
+    popup(cafePts(), cafePaint, { x: -14.6, z: -8.6, yaw: 0.25, scale: 1.05, solid: 2.0 }); mark(-14.6, -8.6, 3.4);
+    put(bistroPts(), bistroPaint, { x: -13.2, z: -3.4, yaw: 0.2, scale: 1.45, solid: 0.9 }); put(bistroPts(), bistroPaint, { x: -16.0, z: -0.6, yaw: 0.35, scale: 1.3, solid: 0.9 }); mark(-14.6, -2.0, 3.0);
+    H.glowing(popup(metroPts(), metroPaint, { x: 12, z: -9, yaw: -0.08, scale: 1.1, solid: 1.4, holes: [[[-1.42, 0.72], [1.42, 0.72], [1.42, 2.5], [0.9, 2.5], [0.9, 2.62], [-0.9, 2.62], [-0.9, 2.5], [-1.42, 2.5]]] }).group); mark(12, -9, 3);
+    roundTree(-16.5, -14, FR.plane, FR.bark); roundTree(15.5, -14, FR.plane, FR.bark, 0.95); roundTree(-2.8, -14.5, FR.plane, FR.bark, 0.9); roundTree(4.4, -12.6, FR.plane, FR.bark, 0.85);
+    popup(benchPts(), woodPaint(FR.green, 2), { x: -3.4, z: -2.2, yaw: -0.25, solid: 0.6 });
+    group(14.5, 1.5, ['flowers', 'pot', 'tuft'], 0.8);
+    VIG_X.terrace(13.6, 6.6); VIG.garden(4.6, -6.4);
   },
 });
 spread('picks', 'the picks stall', {
+  // Morocco: a souk stall under a striped canopy, brass lanterns, rugs and pots; a Majorelle-blue wall, palms, zellige
+  swap: { hydrangea: 'agaveY', teabush: 'agaveO', pot: 'agaveT', flowers: 'pear' },
   door: [-8, -2.8], laneTo: lanePts([-8, -2.8]),
+  print: ({ g, X, Z, torn, blob }) => { torn(blob(-8.6, -4.0, 7.2, 4.4, 48, 0.08), '#ecd3a8'); zellige(g, X, Z, -8.2, -2.6, 3.4, 1.6); torn(blob(12, -6.5, 5.5, 4.0, 40, 0.1), '#ecd3a8'); },
   build: () => {
-    popup(stallPts(), stallPaint, { x: -8, z: -5.4, yaw: 0.05, scale: 1.35, solid: 2.2 }); mark(-8, -5.4, 4.4);
-    group(-14.5, -1, ['crate', 'crate', 'pot', 'cat'], 0.9);
-    popup(bambooPts(6), bambooPaint, { x: 16, z: -13.5, cross: true, sway: 0.6 }); wisteria(-16.5, -13.5); cloudPine(-2.8, -15, 0.9);
-    group(11, -8, ['hydrangea', 'teabush', 'flowers', 'rock'], 1.0);
-    group(14.5, 1.6, ['flowers', 'lantern'], 0.8);
-    VIG.matcha(13.6, 6.6); VIG.tea(10, -16.4); VIG.garden(4.6, -9.4);
+    H.glowing(popup(soukPts(), soukPaint, { x: -8, z: -5.6, yaw: 0.05, scale: 1.25, solid: 2.4 }).group); mark(-8, -5.6, 4.6);
+    popup(majorellePts(), majorellePaint, { x: -15.6, z: -9.6, yaw: 0.35, scale: 0.9, solid: 1.6 }); mark(-15.6, -9.6, 3);
+    put(agavePotPts(), agavePotPaint(MA.yellow), { x: -14.0, z: -6.6, scale: 0.9, solid: 0.4 }); put(agavePotPts(), agavePotPaint('#e2733a'), { x: -16.6, z: -6.0, scale: 0.75, solid: 0.3 }); mark(-15.2, -6.3, 2);
+    palm(-17, -13); palm(-2.4, -13.6, 0.9); palm(15.5, -13.8); palm(8.5, -9.8, 0.8);
+    put(barrelPts(), barrelPaint, { x: 12.5, z: -6.5, scale: 0.8 }); put(agavePotPts(), agavePotPaint(MA.teal), { x: 14.5, z: -5.6, scale: 0.9 });
+    group(14.5, 1.6, ['crate', 'pot'], 0.8);
+    VIG_X.rugs(13.6, 6.6); VIG.garden(4.6, -6.4);
   },
 });
 spread('ama', 'the ask-me box', {
+  // UK: a red pillar box is the box; a telephone box, a double-decker bus, a Cotswold cottage, roses and foxgloves
+  swap: { hydrangea: 'rosebush', teabush: 'cottage', pot: 'rosebush' },
   door: [-7.6, -0.6], laneTo: lanePts([-7.6, -0.8]),
+  print: ({ torn, blob }) => { torn(blob(-8.2, -2.6, 5.6, 3.0, 44, 0.06), UK.gravel); },
   build: () => {
-    // the mailbox keeps its speech bubble inside the frame; the little bubbles stand clear of the chapter note
-    popup(mailPts(), mailPaint, { x: -7.6, z: -3.6, yaw: 0, scale: 1.0, solid: 1.2 }); mark(-7.6, -3.6, 3.4);
+    popup(pillarPts(), pillarPaint, { x: -7.6, z: -3.6, yaw: 0, scale: 1.0, solid: 1.0 }); mark(-7.6, -3.6, 3.4);
     popup(bubblePts(), bubblePaint('?', C.wisL), { x: -14, z: -2, scale: 0.75, sway: 0.3 }); popup(bubblePts(), bubblePaint('hi!', '#f0d6e0'), { x: -2.8, z: -11.5, scale: 0.7, sway: 0.3 }); mark(-14, -2, 2); mark(-2.8, -11.5, 2);
-    popup(benchPts(), woodPaint(C.wood, 2), { x: -13.5, z: 0.4, yaw: 0.3, solid: 0.6 });
-    wisteria(-16.5, -14); wisteria(15.5, -14); cloudPine(4, -15.5, 0.9);
-    group(11, -7.5, ['teabush', 'flowers', 'hydrangea', 'tuft'], 1.0);
-    group(14.5, 1.5, ['pot', 'lantern', 'cat'], 0.8);
-    VIG.picnic(13.6, 6.6); VIG.bench(5, -9.2);
+    H.glowing(popup(phoneBoxPts(), phoneBoxPaint, { x: -3.2, z: -4.8, yaw: -0.15, scale: 1.1, solid: 0.8 }).group); mark(-3.2, -4.8, 1.8);
+    H.glowing(popup(cottagePts(), cottagePaint, { x: -14.2, z: -10.6, yaw: 0.2, scale: 1.1, solid: 2.2 }).group); mark(-14.2, -10.6, 3.6);
+    H.glowing(popup(busPts(), busPaint, { x: 11.4, z: -9.2, yaw: -0.1, scale: 1.05, solid: 2.6 }).group); mark(11.4, -9.2, 4);
+    H.glowing(popup(victorianLampPts(), victorianLampPaint, { x: -11.4, z: -0.4, scale: 1.1, solid: 0.3 }).group);
+    popup(benchPts(), woodPaint(UK.green, 2), { x: -13.5, z: 1.2, yaw: 0.3, solid: 0.6 });
+    for (const [x, z, sc] of [[-16.6, -4.6, 1], [-4.6, -8.4, 0.9], [15, -2.6, 0.9], [4.8, -11.8, 0.85], [-16.8, 3.6, 0.8]]) put(cottageFlowersPts(), cottageFlowersPaint, { x, z, scale: sc, sway: 0.4 });
+    roundTree(-17, -15, '#6a9450', '#7a6a50'); roundTree(16, -14.5, '#6a9450', '#7a6a50', 0.95);
+    group(14.5, 1.5, ['pot', 'flowers', 'cat'], 0.8);
+    VIG_X.picnic(13.6, 6.6); VIG.garden(5, -6.2);
   },
 });
 
@@ -933,6 +1653,36 @@ H.onStep((t, dt) => {
   }
 });
 
+// ---- Vivian's kitten: a ginger cat (the film's) that trots after her everywhere, page to page ----------------------
+// Not part of any spread: it folds flat with her when a page turns, and pops up beside her when she lands on the next.
+// It keeps ~2.4 units behind her, trots to catch up (a little hop, faces the way it goes) and sits when she stops.
+const KIT = { gap: 2.4, front: 0.9, x: SPAWN[0] + 2.2, z: SPAWN[1] + 1.2, face: 1, ph: 0, up: false };
+const kitten = H.popup(...catPiece('#e8a468'), { x: KIT.x, z: KIT.z, scale: ONE * 2.6 });
+kitten.reset(0); kitten.group.visible = false;
+H.onStep((t, dt) => {
+  const g = kitten.group, her = heroH.group;
+  if (!her.visible) { g.visible = false; KIT.up = false; return; }
+  if (anim) { if (KIT.up) { KIT.up = false; kitten.set(0, 0); } return; }     // a page is turning: fold flat with her
+  if (!KIT.up) {   // she has just landed on a page: pop up a step behind her, on the side away from the door
+    KIT.up = true; KIT.x = her.position.x + KIT.gap * 0.9; KIT.z = her.position.z + 1.0; KIT.face = 1;
+    kitten.reset(0); g.visible = true; kitten.set(1, 0.25);
+  }
+  if (!dt) return;
+  // aim a little in front of her (toward the camera), so she never hides the kitten when they stop
+  const dx = her.position.x - KIT.x, dz = her.position.z + KIT.front - KIT.z, d = Math.hypot(dx, dz);
+  let moved = 0;
+  if (d > KIT.gap) {   // trot toward the point a gap behind her; the further it has fallen back, the faster
+    const step = Math.min(d - KIT.gap, (d - KIT.gap) * (1 - Math.exp(-dt * 6)) + 3 * dt);
+    KIT.x += (dx / d) * step; KIT.z += (dz / d) * step; moved = step;
+    if (Math.abs(dx) > 0.15) KIT.face = dx < 0 ? 1 : -1;                      // the card's head is drawn facing left
+  }
+  const trot = moved > 0.002 ? 1 : 0;
+  KIT.ph += (moved / 0.42) * Math.PI;
+  const s = walk.surface(KIT.x, KIT.z);
+  g.position.set(KIT.x, (s ? s.y : 0) + 0.22 * trot * Math.abs(Math.sin(KIT.ph)), KIT.z);
+  g.scale.x = KIT.face; g.rotation.z = 0.07 * trot * Math.sin(KIT.ph);
+});
+
 // ---- a living world -----------------------------------------------------------------------------------------------
 let life = null;
 {
@@ -967,7 +1717,7 @@ window.__paperWorld = {
   H, setMood, mood: () => moodState.to,
   spreads: SPREADS.map((s, i) => ({ id: s.id, title: s.title, plate: i + 1 })),
   current: () => cur, busy: () => !!anim || !introDone, turnTo, jumpTo,
-  cats: () => LIFE.creatures.map(([h]) => h),
+  cats: () => LIFE.creatures.map(([h]) => h), kitten,
   door: () => SPREADS[cur].door,
   onChange: (fn) => listeners.push(fn),
 };
